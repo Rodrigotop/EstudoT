@@ -713,7 +713,7 @@ function settings(){
  <label class="row"><input type="checkbox" name="api" ${state.endpoint?'checked':''}> Usar API do servidor em /api/assist</label>
  <label>Token de acesso à IA (se exigido pelo servidor)<input type="password" name="token" autocomplete="off" placeholder="Deixe vazio para manter o token da sessão"></label>
  <p class="muted small">A API exige iniciar server.js com a chave Gemini no ambiente. Sem ela, o assistente usa respostas locais.</p>
- <label>Importar conteúdos e cronograma de backup<input id="studyImportFile" type="file" accept=".json,application/json"></label>
+ <label>Importar conteúdos e cronograma de backup<input id="studyImportFile" type="file" accept=".json,.txt,application/json,text/plain"></label>
  ${btn('Importar arquivo selecionado','import-study','secondary')}
  ${btn('Sair da conta','logout','secondary')}
  ${btn('Exportar dados JSON','export','secondary')}
