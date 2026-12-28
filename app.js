@@ -1,4 +1,4 @@
-/* Atlas • aplicação local, sem dependências. Datas de calendário usam o fuso local. */
+/* Atlas • app local-first com sincronização MySQL opcional. Datas usam o fuso local. */
 'use strict';
 const $ = s => document.querySelector(s);
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -13,6 +13,41 @@ const hours = min => (min/60).toLocaleString('pt-BR',{maximumFractionDigits:1});
 const clamp = (v,min,max) => Math.max(min,Math.min(max,Number(v)||0));
 const statuses = ['Não iniciado','Em estudo','Revisão','Dominado'];
 const colors = ['#38bdf8','#818cf8','#34d399','#fbbf24','#f472b6','#a78bfa'];
+const STUDY_TOKEN_KEY='atlas-study-token';
+let studySyncReady=false,studyRevision=0,studySyncTimer=null,studySyncBusy=false,studySyncDirty=false;
+function studyAccessToken(){try{return sessionStorage.getItem(STUDY_TOKEN_KEY)||''}catch{return ''}}
+function scheduleStudySave(){
+ if(!studySyncReady||!studyAccessToken())return;
+ clearTimeout(studySyncTimer);studySyncTimer=setTimeout(pushStudyState,900);
+}
+async function pushStudyState(){
+ if(!studySyncReady||!studyAccessToken())return;
+ if(studySyncBusy){studySyncDirty=true;return}
+ studySyncBusy=true;const snapshot=JSON.stringify(state);
+ try{
+  const r=await fetch('/api/study',{method:'PUT',headers:{'Content-Type':'application/json',Authorization:'Bearer '+studyAccessToken()},body:JSON.stringify({payload:JSON.parse(snapshot),revision:studyRevision})});
+  if(r.status===409){studySyncReady=false;toast('O MySQL mudou em outra sessão. Recarregue a página antes de continuar sincronizando.');return}
+  if(!r.ok)throw Error('sync');
+  const result=await r.json();studyRevision=result.revision;
+ }catch{toast('Não foi possível sincronizar com MySQL. Os dados continuam salvos neste navegador.')}
+ finally{studySyncBusy=false;if(studySyncDirty){studySyncDirty=false;scheduleStudySave()}}
+}
+async function connectStudyDatabase(){
+ const token=studyAccessToken();if(!token)return;
+ studySyncReady=false;const before=JSON.stringify(state);
+ try{
+  const r=await fetch('/api/study',{headers:{Authorization:'Bearer '+token}});
+  if(!r.ok)throw Error('connect');
+  const remote=await r.json(),changed=JSON.stringify(state)!==before;
+  studyRevision=Number(remote.revision)||0;
+  if(remote.payload&&!changed)state=migrateStudyData({...remote.payload,chat:remote.payload.chat||{},endpoint:remote.payload.endpoint||''});
+  studySyncReady=true;
+  try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}
+  render();
+  if(!remote.payload||changed||JSON.stringify(state)!==JSON.stringify(remote.payload))scheduleStudySave();
+  toast(remote.payload?'Dados sincronizados com MySQL.':'Dados locais conectados ao MySQL.');
+ }catch{toast('Não conectou ao MySQL. Confira o token e as variáveis do Railway.')}
+}
 const icons = {
  overview:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
  book:'<path d="M12 6c-3-2-6-2-9-1v13c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1zM12 6v13"/>',
@@ -54,7 +89,7 @@ function seed(){
  return {version:1,subjects,topics,sessions,blocks,timer:null,chat:{},endpoint:'',demo:true};
 }
 function salvarDados(){
- try{localStorage.setItem(KEY,JSON.stringify(state));return true}
+ try{localStorage.setItem(KEY,JSON.stringify(state));scheduleStudySave();return true}
  catch(e){toast('Não foi possível salvar neste navegador. Verifique o armazenamento.');return false}
 }
 function load(){
@@ -498,15 +533,24 @@ function exportData(){
  a.href=url;a.download='atlas-estudos-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function settings(){
+ const dbToken=studyAccessToken();
  modal('Dados e integração',`<p class="muted">Os dados ficam neste navegador. Exporte uma cópia antes de limpar o armazenamento.</p>
  <label class="row"><input type="checkbox" name="api" ${state.endpoint?'checked':''}> Usar API do servidor em /api/assist</label>
  <label>Token de acesso à IA (se exigido pelo servidor)<input type="password" name="token" autocomplete="off" placeholder="Deixe vazio para manter o token da sessão"></label>
  <p class="muted small">A API exige iniciar server.js com a chave Gemini no ambiente. Sem ela, o assistente usa respostas locais.</p>
+ <label class="row"><input type="checkbox" name="db" ${dbToken?'checked':''}> Sincronizar dados com MySQL</label>
+ <label>Token de sincronização MySQL<input type="password" name="dbToken" autocomplete="off" placeholder="${dbToken?'Deixe vazio para manter o token da sessão':'Informe o STUDY_ACCESS_TOKEN do Railway'}"></label>
+ <p class="muted small">Configure MYSQL_URL e STUDY_ACCESS_TOKEN nas variáveis do servidor. A sincronização usa esta sessão do navegador.</p>
  ${btn('Exportar dados JSON','export','secondary')}
  ${btn('Limpar dados de estudo','clear-data','danger')}`,'Salvar',fd=>{
   state.endpoint=fd.has('api')?'/api/assist':'';
-  try{if(!state.endpoint)sessionStorage.removeItem('atlas-ai-token');else if(fd.get('token'))sessionStorage.setItem('atlas-ai-token',fd.get('token'))}catch(e){return toast('Não foi possível guardar o token nesta sessão.')}
-  salvarDados();closeModal();render();toast('Configurações salvas.');
+  const enableDb=fd.has('db'),newDbToken=String(fd.get('dbToken')||'').trim();
+  if(enableDb&&!newDbToken&&!studyAccessToken())return toast('Informe o token de sincronização do Railway.');
+  try{
+   if(!state.endpoint)sessionStorage.removeItem('atlas-ai-token');else if(fd.get('token'))sessionStorage.setItem('atlas-ai-token',fd.get('token'));
+   if(enableDb){if(newDbToken)sessionStorage.setItem(STUDY_TOKEN_KEY,newDbToken)}else{sessionStorage.removeItem(STUDY_TOKEN_KEY);studySyncReady=false}
+  }catch(e){return toast('Não foi possível guardar o token nesta sessão.')}
+  salvarDados();closeModal();render();if(enableDb)connectStudyDatabase();toast('Configurações salvas.');
  });
 }
 function handleAction(action,id){
@@ -617,4 +661,5 @@ $('#todayLabel').textContent=new Date().toLocaleDateString('pt-BR',{weekday:'sho
 // Recupera uma sessão encerrada enquanto a aba estava fechada.
 if(state.timer?.running&&timerRemaining()===0)finishTimer();
 render();setInterval(tick,1000);
+if(studyAccessToken())connectStudyDatabase();
 document.addEventListener('visibilitychange',()=>{if(!document.hidden){rollover();tick()}});
