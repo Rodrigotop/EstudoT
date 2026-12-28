@@ -61,6 +61,24 @@ function load(){
  try{const raw=localStorage.getItem(KEY);if(raw){const s=JSON.parse(raw);if(s.version===1&&['subjects','topics','sessions','blocks'].every(k=>Array.isArray(s[k])))return {...s,chat:s.chat||{},endpoint:s.endpoint||''}}}catch(e){}
  return seed();
 }
+const weekdays=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
+const shifts=['Manhã','Tarde','Noite'];
+// Cada ocorrência mantém uma chave estável para evitar duplicações ao reabrir a grade.
+function syncPlan(){
+ const p=state.plan;if(!p?.enabled||!p.start||!p.exam||p.exam<p.start)return;
+ let changed=false;
+ const keys=new Set([...state.blocks.map(b=>b.occurrence).filter(Boolean),...(p.skipped||[])]);
+ for(let d=p.start>today()?p.start:today();d<=p.exam;d=addDays(d,1)){
+  const day=(parseDate(d).getDay()+6)%7;
+  for(const e of p.entries.filter(e=>e.day===day&&topic(e.topic))){
+   const occurrence=e.id+'@'+d;
+   if(keys.has(occurrence))continue;
+   state.blocks.push({id:uid(),topic:e.topic,date:d,minutes:e.minutes,shift:e.shift,done:false,occurrence});
+   keys.add(occurrence);changed=true;
+  }
+ }
+ if(changed)salvarDados();
+}
 let state=load(), toastTimeout;
 function toast(msg){const el=$('#toast');el.textContent=msg;el.classList.add('show');clearTimeout(toastTimeout);toastTimeout=setTimeout(()=>el.classList.remove('show'),3200)}
 const subject = id => state.subjects.find(s=>s.id===id);
@@ -79,7 +97,15 @@ function rollover(){
  const overdue=state.blocks.filter(b=>!b.done&&b.date<today()).sort((a,b)=>priority(topic(b.topic)||{mastery:0,total:0})-priority(topic(a.topic)||{mastery:0,total:0})||a.date.localeCompare(b.date));
  if(!overdue.length)return;
  const occupied=new Set(state.blocks.filter(b=>!b.done&&b.date>=today()).map(b=>b.date));
- for(const b of overdue){let d=today();while(occupied.has(d))d=addDays(d,1);b.originalDate=b.originalDate||b.date;b.date=d;occupied.add(d)}
+ const recovered=new Set(state.blocks.filter(b=>!b.done&&b.originalDate&&b.date>=today()).map(b=>b.date+'|'+(b.shift||'Manhã')));
+ for(const b of overdue){
+  let d=today();const shift=b.shift||'Manhã';
+  if(state.plan?.enabled){
+   while(recovered.has(d+'|'+shift))d=addDays(d,1);
+   recovered.add(d+'|'+shift);
+  }else{while(occupied.has(d))d=addDays(d,1)}
+  b.originalDate=b.originalDate||b.date;b.date=d;occupied.add(d);
+ }
  salvarDados();
 }
 function nextBlock(){
@@ -119,11 +145,28 @@ function topicResults(){
  return `<div class="topic-grid">${ts.map(t=>`<article class="card topic-card"><div class="row between"><span class="row small muted">${dot(subject(t.subject))}${esc(subject(t.subject)?.name||'')}</span><span class="pill ${t.status==='Dominado'?'good':t.status==='Revisão'?'warn':'blue'}">${esc(t.status)}</span></div><h3>${esc(t.name)}</h3><div><div class="bar-label"><span>Domínio</span><strong>${t.mastery}%</strong></div>${bar(t.mastery,t.status==='Dominado'?'green':'')}</div><p class="muted small">Acerto: ${t.total?pct(t.correct,t.total)+'% ('+t.correct+'/'+t.total+')':'sem questões'} · Revisão: ${fmt(t.lastReview)}</p><div class="topic-actions">${btn('Caderno','open-note','link-button',t.id)}${btn('Editar','edit-topic','secondary',t.id)}</div></article>`).join('')}</div>`;
 }
 function schedule(){
- const names=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
- return head('Planejamento','Cronograma semanal','Selecione um dia e organize seus blocos.',btn(icon('plus')+' Novo bloco','new-block','primary'))+
- `<div class="toolbar">${btn('← Semana anterior','prev-week') }<strong>${fmt(week)} – ${fmt(addDays(week,6))}</strong>${btn('Próxima semana →','next-week')}${btn('Hoje','this-week','link-button')}</div>
- <div class="week-grid">${names.map((n,i)=>{const d=addDays(week,i),bs=state.blocks.filter(b=>b.date===d);return `<section class="day-col ${selectedDay===d?'selected':''}"><button class="day-heading" data-action="select-day" data-id="${d}"><strong>${n}</strong><span>${fmt(d)}${d===today()?' · Hoje':''}</span></button>${bs.map(b=>`<div class="block ${b.originalDate&&!b.done?'late':''}"><div class="small muted">${b.done?'Concluído':b.originalDate?'Recuperação':'Planejado'}</div><strong class="small">${esc(topic(b.topic)?.name||'Assunto removido')}</strong><div class="small muted">${b.minutes} min</div><div class="row">${!b.done?`<button data-action="start-block" data-id="${b.id}">Foco</button><button data-action="done-block" data-id="${b.id}">✓</button><button data-action="edit-block" data-id="${b.id}">Mover</button>`:''}<button data-action="delete-block" data-id="${b.id}">Excluir</button></div></div>`).join('')}<button class="add-day" data-action="new-block" data-id="${d}">+ Adicionar</button></section>`}).join('')}</div>
- <div class="panel section-gap"><h3>Ciclo inteligente</h3><p class="muted">Blocos vencidos e não concluídos são movidos automaticamente para o primeiro dia livre a partir de hoje. A data original fica registrada como recuperação.</p></div>`;
+ const p=state.plan, active=!!p?.enabled, days=weekdays.map((_,i)=>addDays(week,i));
+ const weekNo=active?Math.round((parseDate(week)-parseDate(monday(p.start)))/604800000)+1:0;
+ const totalWeeks=active?Math.round((parseDate(monday(p.exam))-parseDate(monday(p.start)))/604800000)+1:0;
+ const dayBlocks=d=>state.blocks.filter(b=>b.date===d);
+ return head('Planejamento','Cronograma semanal','Organize sua grade por período e acompanhe a preparação até a prova.',btn(icon('plus')+' Novo bloco','new-block','primary'))+
+ `<section class="plan-banner"><div><strong>Grade fixa até a prova</strong><p class="muted small">${active?'Semana '+weekNo+' de '+totalWeeks+' · Semana 1 em '+fmt(p.start)+' · Prova em '+fmt(p.exam):'Configure uma grade semanal recorrente com data de prova.'}</p></div><div class="row">${active?btn('Ir para a Semana 1','plan-first','secondary')+btn('Restaurar semana','plan-reset','secondary')+btn('Desligar','plan-disable','secondary'):''}${btn(active?'Configurar grade':'Criar grade fixa','plan-config','primary')}</div></section>
+ <div class="toolbar section-gap">${btn('← Semana anterior','prev-week')}<strong>${fmt(week)} – ${fmt(addDays(week,6))}</strong>${btn('Próxima semana →','next-week')}${btn('Hoje','this-week','link-button')}</div>
+ <div class="day-strip">${days.map((d,i)=>{const bs=dayBlocks(d);return `<button class="day-tab ${selectedDay===d?'active':''}" data-action="select-day" data-id="${d}"><strong>${weekdays[i].slice(0,3)}</strong><span>${fmt(d)}</span><small>${bs.filter(b=>b.done).length}/${bs.length}</small></button>`}).join('')}</div>
+ <div class="week-grid schedule-grid">${days.map((d,i)=>{const bs=dayBlocks(d);return `<section class="day-col ${selectedDay===d?'selected':''}"><div class="day-title"><button class="day-heading" data-action="select-day" data-id="${d}"><strong>${weekdays[i]} ${fmt(d)}</strong></button>${d===today()?'<span class="pill blue">Hoje</span>':''}<button class="mini" data-action="new-block" data-id="${d}" aria-label="Adicionar bloco">+</button></div>
+ ${shifts.map(shift=>{const list=bs.filter(b=>(b.shift||'Manhã')===shift);return `<div class="shift-label">${shift}</div>${list.map(b=>scheduleBlock(b)).join('')}`}).join('')}
+ <button class="add-day" data-action="new-block" data-id="${d}">+ Adicionar</button></section>`}).join('')}</div>
+ <div class="panel section-gap"><h3>Ciclo inteligente</h3><p class="muted">Blocos vencidos são recuperados automaticamente. Use as setas para ordenar, o relógio para iniciar e o caderno para revisar.</p></div>`;
+}
+function scheduleBlock(b){
+ const t=topic(b.topic),s=t&&subject(t.subject);
+ return `<article class="block schedule-block ${b.originalDate&&!b.done?'late':''} ${b.done?'completed':''}" style="--subject-color:${esc(s?.color||colors[0])}">
+ <div class="block-title"><input type="checkbox" aria-label="Concluir bloco" data-action="toggle-block" data-id="${esc(b.id)}" ${b.done?'checked':''}><strong>${esc(s?.name||'Matéria')}</strong><button class="mini" data-action="edit-block" data-id="${esc(b.id)}" title="Editar bloco">✎</button></div>
+ <p>${esc(t?.name||'Assunto removido')}</p>
+ ${b.originalDate&&!b.done?`<div class="late-label">↻ Reagendado por atraso (${fmt(b.originalDate)})</div>`:''}
+ <div class="block-tools"><span class="pill">${icon('clock')}${b.minutes} min</span>${!b.done?`<button class="mini" data-action="start-block" data-id="${esc(b.id)}" title="Iniciar foco">▷</button>`:''}</div>
+ <button class="notebook-link" data-action="open-note" data-id="${esc(b.topic)}">▤ Caderno</button>
+ <div class="block-tools block-bottom">${!b.done?`<button class="mini" data-action="auto-block" data-id="${esc(b.id)}" title="Reagendar automaticamente">↝</button><button class="mini" data-action="up-block" data-id="${esc(b.id)}" title="Mover para cima">↑</button><button class="mini" data-action="down-block" data-id="${esc(b.id)}" title="Mover para baixo">↓</button>`:''}<button class="mini" data-action="delete-block" data-id="${esc(b.id)}" title="Excluir bloco">×</button></div></article>`;
 }
 const modes={focus25:25,focus50:50,short:5,long:15};
 const modeNames={focus25:'Foco 25',focus50:'Foco 50',short:'Pausa curta',long:'Pausa longa'};
@@ -143,7 +186,8 @@ function updateClock(){
  const display=$('#timeDisplay');if(!display)return;
  const rem=timerRemaining(), mode=state.timer?.mode||timerMode;
  display.textContent=String(Math.floor(rem/60)).padStart(2,'0')+':'+String(rem%60).padStart(2,'0');
- $('#timerFace').style.setProperty('--progress',clamp(100*(1-rem/(modes[mode]*60)),0,100)+'%');
+ const duration=state.timer?.duration||modes[mode]||25;
+ $('#timerFace').style.setProperty('--progress',clamp(100*(1-rem/(duration*60)),0,100)+'%');
 }
 function xp(){return sum(state.sessions.map(s=>Math.round(s.minutes*2)))}
 function rank(){
@@ -193,6 +237,64 @@ function closeModal(){if($('#modal').open)$('#modal').close();modalHandler=null}
 function confirmAction(title,description,fn){
  modal(title,`<p class="muted">${esc(description)}</p>`,'Confirmar',()=>{fn();closeModal();salvarDados();render()});
 }
+function planRow(e={}){
+ return `<div class="plan-row"><input type="hidden" name="entryId" value="${esc(e.id||uid())}">
+ <label>Dia<select name="entryDay">${weekdays.map((d,i)=>`<option value="${i}" ${i===(e.day??0)?'selected':''}>${d}</option>`).join('')}</select></label>
+ <label>Período<select name="entryShift">${shifts.map(s=>`<option ${s===(e.shift||'Manhã')?'selected':''}>${s}</option>`).join('')}</select></label>
+ <label class="plan-topic">Assunto<select name="entryTopic" required>${options(state.topics,e.topic,x=>(subject(x.subject)?.name||'')+' · '+x.name)}</select></label>
+ <label>Minutos<input name="entryMinutes" type="number" min="1" max="180" required value="${e.minutes||30}"></label>
+ <button type="button" class="mini" data-action="plan-remove-row" title="Remover linha">×</button></div>`;
+}
+function planForm(){
+ if(!state.topics.length){toast('Cadastre um assunto antes de criar a grade.');return topicForm()}
+ const p=state.plan, entries=p?.entries?.filter(e=>topic(e.topic))||[];
+ modal('Configurar grade fixa',`<p class="muted">A grade repete os blocos toda semana até a data da prova. Blocos concluídos e alterações manuais são preservados.</p>
+ <div class="row"><label class="grow">Início<input name="start" type="date" required value="${esc(p?.start||monday(today()))}"></label><label class="grow">Data da prova<input name="exam" type="date" required value="${esc(p?.exam||addDays(today(),56))}"></label></div>
+ <div id="planRows">${(entries.length?entries:[{}]).map(planRow).join('')}</div>
+ ${btn('+ Adicionar bloco à grade','plan-add-row','secondary')}`, 'Salvar e ativar',fd=>{
+  const start=fd.get('start'),exam=fd.get('exam');
+  if(exam<start||exam>addDays(start,366)||exam<today())return toast('Use um intervalo válido de até 366 dias, com prova hoje ou depois.');
+  const ids=fd.getAll('entryId'),ds=fd.getAll('entryDay'),ss=fd.getAll('entryShift'),ts=fd.getAll('entryTopic'),ms=fd.getAll('entryMinutes');
+  const rows=ids.map((id,i)=>({id,day:Number(ds[i]),shift:ss[i],topic:ts[i],minutes:Number(ms[i])}));
+  if(!rows.length)return toast('Adicione pelo menos um bloco.');
+  // Atualiza apenas ocorrências futuras geradas automaticamente.
+  state.blocks=state.blocks.filter(b=>!b.occurrence||b.done||b.detached||b.date<today());
+  state.plan={enabled:true,start,exam,entries:rows,skipped:p?.skipped||[]};
+  syncPlan();closeModal();salvarDados();week=monday(start>today()?start:today());selectedDay=start>today()?start:today();render();toast('Grade fixa ativada.');
+ });
+}
+function resetPlanWeek(){
+ if(!state.plan?.enabled)return;
+ confirmAction('Restaurar semana à grade?','Blocos pendentes desta semana e ocorrências originalmente previstas nela serão substituídos pela grade fixa. Concluídos serão preservados.',()=>{
+  const end=addDays(week,6);
+  const inWeek=d=>d&&d>=week&&d<=end;
+  state.blocks=state.blocks.filter(b=>b.done||(!inWeek(b.date)&&!inWeek(b.occurrence?.split('@').pop())));
+  state.plan.skipped=(state.plan.skipped||[]).filter(k=>{const d=k.split('@').pop();return d<week||d>end});
+  syncPlan();toast('Semana restaurada.');
+ });
+}
+function disablePlan(){
+ confirmAction('Desligar grade fixa?','Os blocos futuros gerados pela grade serão removidos. Concluídos e alterações manuais serão preservados.',()=>{
+  state.plan.enabled=false;
+  state.blocks=state.blocks.filter(b=>!b.occurrence||b.done||b.detached||b.date<today());
+  toast('Grade fixa desligada.');
+ });
+}
+function reorderBlock(id,step){
+ const b=state.blocks.find(x=>x.id===id);if(!b)return;
+ const peers=state.blocks.filter(x=>x.date===b.date&&(x.shift||'Manhã')===(b.shift||'Manhã'));
+ const other=peers[peers.indexOf(b)+step];if(!other)return toast('O bloco já está no limite deste período.');
+ const i=state.blocks.indexOf(b),j=state.blocks.indexOf(other);
+ [state.blocks[i],state.blocks[j]]=[state.blocks[j],state.blocks[i]];
+ b.detached=true;other.detached=true;salvarDados();render();
+}
+function autoBlock(id){
+ const b=state.blocks.find(x=>x.id===id);if(!b)return;
+ let d=addDays(b.date>today()?b.date:today(),1);
+ while(state.blocks.some(x=>x.date===d&&!x.done&&(x.shift||'Manhã')===(b.shift||'Manhã')))d=addDays(d,1);
+ b.originalDate=b.originalDate||b.date;b.date=d;b.detached=true;
+ salvarDados();week=monday(d);selectedDay=d;render();toast('Bloco reagendado para '+fmt(d)+'.');
+}
 function subjectForm(id){
  const s=subject(id);
  modal(s?'Editar matéria':'Nova matéria',`<label>Nome<input name="name" required maxlength="80" value="${esc(s?.name||'')}"></label><label>Cor<input name="color" type="color" value="${esc(s?.color||colors[state.subjects.length%colors.length])}"></label>`,s?'Salvar':'Criar',fd=>{
@@ -207,6 +309,7 @@ function subjectManager(){
 }
 function removeTopic(id){
  state.topics=state.topics.filter(t=>t.id!==id);state.blocks=state.blocks.filter(b=>b.topic!==id);state.sessions=state.sessions.filter(s=>s.topic!==id);delete state.chat[id];
+ if(state.plan){state.plan.entries=state.plan.entries.filter(e=>e.topic!==id);if(!state.plan.entries.length)state.plan.enabled=false}
  if(state.timer?.topic===id)state.timer=null;
 }
 function topicForm(id){
@@ -232,15 +335,16 @@ function blockForm(id,date){
  const b=state.blocks.find(x=>x.id===id);
  modal(b?'Mover ou editar bloco':'Novo bloco',`<label>Assunto<select name="topic" required>${options(state.topics,b?.topic,x=>(subject(x.subject)?.name||'')+' · '+x.name)}</select></label>
  <label>Data<input name="date" type="date" required value="${esc(b?.date||date||selectedDay||today())}"></label>
- <label>Duração<select name="minutes">${[25,50].map(n=>`<option value="${n}" ${n===(b?.minutes||25)?'selected':''}>${n} min</option>`).join('')}</select></label>`,'Salvar',fd=>{
-  const data={topic:fd.get('topic'),date:fd.get('date'),minutes:Number(fd.get('minutes'))};
-  if(b){Object.assign(b,data);delete b.originalDate}else state.blocks.push({id:uid(),...data,done:false});
+ <label>Período<select name="shift">${shifts.map(s=>`<option ${s===(b?.shift||'Manhã')?'selected':''}>${s}</option>`).join('')}</select></label>
+ <label>Duração em minutos<input name="minutes" type="number" min="1" max="180" required value="${b?.minutes||25}"></label>`,'Salvar',fd=>{
+  const data={topic:fd.get('topic'),date:fd.get('date'),shift:fd.get('shift'),minutes:Number(fd.get('minutes'))};
+  if(b){Object.assign(b,data,{detached:true});delete b.originalDate}else state.blocks.push({id:uid(),...data,done:false});
   closeModal();salvarDados();render();toast('Bloco salvo.');
  });
 }
 function launchFocus(t,b){
  if(!t)return;const minutes=b?.minutes||25;
- const launch=()=>{state.timer={mode:minutes===50?'focus50':'focus25',topic:t.id,block:b?.id,remaining:minutes*60,end:Date.now()+minutes*60000,running:true};salvarDados();closeModal();go('timer');toast('Foco iniciado.')};
+ const launch=()=>{state.timer={mode:minutes===50?'focus50':minutes===25?'focus25':'focusCustom',duration:minutes,topic:t.id,block:b?.id,remaining:minutes*60,end:Date.now()+minutes*60000,running:true};salvarDados();closeModal();go('timer');toast('Foco iniciado.')};
  if(state.timer)return confirmAction('Substituir sessão?','A sessão atual será descartada sem registro.',launch);
  launch();
 }
@@ -251,7 +355,7 @@ function finishTimer(){
  const t=state.timer;if(!t)return;
  if(t.mode.startsWith('focus')){
   const tp=topic(t.topic);
-  if(tp){state.sessions.push({id:uid(),topic:tp.id,subject:tp.subject,date:dateKey(new Date(t.end)),minutes:modes[t.mode]});
+  if(tp){state.sessions.push({id:uid(),topic:tp.id,subject:tp.subject,date:dateKey(new Date(t.end)),minutes:t.duration||modes[t.mode]});
    if(t.block){const b=state.blocks.find(x=>x.id===t.block);if(b)b.done=true}
    if(tp.status==='Não iniciado')tp.status='Em estudo';
    toast('Foco concluído! Tempo e XP registrados.');
@@ -322,6 +426,18 @@ function settings(){
 }
 function handleAction(action,id){
  switch(action){
+ case 'plan-config':return planForm();
+ case 'plan-add-row':{
+  const rows=$('#planRows');if(!rows)return;
+  if(rows.querySelectorAll('.plan-row').length>=50)return toast('A grade aceita até 50 blocos semanais.');
+  rows.insertAdjacentHTML('beforeend',planRow());return;
+ }
+ case 'plan-first':week=monday(state.plan.start);selectedDay=state.plan.start;return render();
+ case 'plan-reset':return resetPlanWeek();
+ case 'plan-disable':return disablePlan();
+ case 'up-block':return reorderBlock(id,-1);
+ case 'down-block':return reorderBlock(id,1);
+ case 'auto-block':return autoBlock(id);
  case 'close-modal':return closeModal();
  case 'go-schedule':return go('schedule');
  case 'go-curriculum':return go('curriculum');
@@ -342,6 +458,8 @@ function handleAction(action,id){
   const b=state.blocks.find(x=>x.id===id);if(b)b.done=true;toast('Bloco concluído.');
  });
  case 'delete-block':return confirmAction('Excluir bloco?','Este bloco será removido do cronograma.',()=>{
+  const b=state.blocks.find(x=>x.id===id);
+  if(b?.occurrence&&state.plan){state.plan.skipped??=[];state.plan.skipped.push(b.occurrence)}
   state.blocks=state.blocks.filter(b=>b.id!==id);if(state.timer?.block===id)delete state.timer.block;toast('Bloco excluído.');
  });
  case 'select-day':selectedDay=id;return render();
@@ -353,7 +471,7 @@ function handleAction(action,id){
  case 'timer-mode':return changeMode(id);
  case 'timer-toggle':return timerToggle();
  case 'timer-reset':
-  if(state.timer)return confirmAction('Reiniciar timer?','A sessão atual será descartada sem registro.',()=>{timerMode=state.timer.mode;state.timer=null});
+  if(state.timer)return confirmAction('Reiniciar timer?','A sessão atual será descartada sem registro.',()=>{timerMode=state.timer.mode==='focusCustom'?'focus25':state.timer.mode;state.timer=null});
   return render();
  case 'chat-prompt':return sendChat(id);
  case 'settings':return settings();
@@ -366,6 +484,7 @@ function handleAction(action,id){
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.page)return go(b.dataset.page);
+ if(b.dataset.action==='plan-remove-row'){e.preventDefault();b.closest('.plan-row').remove();return}
  if(b.dataset.action){e.preventDefault();handleAction(b.dataset.action,b.dataset.id)}
 });
 document.addEventListener('submit',e=>{
@@ -378,6 +497,9 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target;
+ if(el.dataset?.action==='toggle-block'){
+  const b=state.blocks.find(x=>x.id===el.dataset.id);if(b){b.done=el.checked;salvarDados();render()}return;
+ }
  if(el.id==='subjectFilter'){filterSubject=el.value;$('#topicResults').innerHTML=topicResults()}
  if(el.id==='statusFilter'){filterStatus=el.value;$('#topicResults').innerHTML=topicResults()}
  if(el.id==='noteTopic'){noteTopic=el.value;render()}

@@ -18,6 +18,7 @@ O primeiro acesso carrega matérias e registros de exemplo. Em **Configurações
 
 - Em **Matérias e assuntos**, gerencie matérias e edite status, domínio, acertos, total de questões e última revisão.
 - Em **Cronograma**, adicione, mova e conclua blocos. Ao abrir a aplicação ou atualizar a tela, blocos vencidos são movidos para o primeiro dia sem bloco pendente. A data original é preservada e o bloco fica destacado como recuperação. Entre atrasados, domínio e acerto menores recebem prioridade.
+- Em **Grade fixa até a prova**, configure início, data da prova, dias, períodos e duração dos blocos. A grade gera ocorrências semanais até a prova. É possível restaurar uma semana, desligar a grade e editar, ordenar ou reagendar blocos individuais. Blocos concluídos e alterações manuais são preservados ao editar ou desligar a grade.
 - Em **Timer de foco**, escolha matéria, assunto e duração. Sessões de foco concluídas registram tempo e 2 XP por minuto. Pausas não geram XP. O timer recupera o término após fechar a aba. Reiniciar descarta a sessão em andamento mediante confirmação.
 - Em **Conquistas**, acompanhe níveis, medalhas e ranking pessoal de semanas por tempo estudado. As medalhas refletem os dados atuais.
 - Em **Caderno digital**, edite notas em Markdown simples, consulte a prévia e converse com o PrometheAI. Sem API, o assistente usa roteiros locais e as notas disponíveis.
