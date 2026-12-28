@@ -285,7 +285,7 @@ function renderNav(){
  $('#navigation').innerHTML=pages.map(([id,label,ic])=>`<button class="nav-item ${page===id?'active':''}" data-page="${id}" ${page===id?'aria-current="page"':''}>${icon(ic)}${label}</button>`).join('');
  $('#pageName').textContent=pages.find(p=>p[0]===page)[1];
 }
-function go(p){page=p;$('#sidebar').classList.remove('open');render();window.scrollTo(0,0)}
+function go(p){if(p==='curriculum')curriculumTopic='';page=p;$('#sidebar').classList.remove('open');render();window.scrollTo(0,0)}
 function head(kicker,title,desc,action=''){return `<div class="page-head"><div><div class="eyebrow">${kicker}</div><h1>${title}</h1><p class="muted">${desc}</p></div>${action}</div>`}
 function btn(label,action,cls='secondary',id=''){return `<button class="${cls}" data-action="${action}" ${id?`data-id="${esc(id)}"`:''}>${label}</button>`}
 function bar(value,cl=''){return `<div class="track"><div class="fill ${cl}" style="width:${clamp(value,0,100)}%"></div></div>`}
@@ -423,6 +423,7 @@ function render(){
  const views={overview,curriculum,schedule,timer:timerPage,ranking:rank,notes};
  $('#content').innerHTML=views[page]();$('#content').classList.remove('fade-in');void $('#content').offsetWidth;$('#content').classList.add('fade-in');
  if(page==='timer')updateClock();
+ if(page==='curriculum'&&curriculumTopic)preview();
  if(page==='notes'){preview();const log=$('#chatLog');if(log)log.scrollTop=log.scrollHeight}
 }
 function formatNote(kind){
@@ -726,9 +727,9 @@ function settings(){
 }
 function handleAction(action,id){
  switch(action){
- case 'folder-open':curriculumFolder=id;filterSubject=id;return render();
- case 'folder-back':curriculumFolder='';filterSubject='';return render();
- case 'back-to-subject':if(subject(id)){page='curriculum';curriculumFolder=id;filterSubject=id;return render()}return go('curriculum');
+ case 'folder-open':curriculumTopic='';curriculumFolder=id;filterSubject=id;return render();
+ case 'folder-back':curriculumTopic='';curriculumFolder='';filterSubject='';return render();
+ case 'back-to-subject':if(subject(id)){page='curriculum';curriculumTopic='';curriculumFolder=id;filterSubject=id;return render()}return go('curriculum');
  case 'open-hub':return openTopicHub(id);
  case 'open-hub-tools':return openTopicTools(id);
  case 'import-study':return importStudyBackup();
