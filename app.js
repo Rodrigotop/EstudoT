@@ -320,7 +320,7 @@ function scheduleBlock(b){
  const t=topic(b.topic),s=subject(b.slotSubject)||subject(t?.subject);
  return `<article class="block schedule-block ${b.originalDate&&!b.done?'late':''} ${b.done?'completed':''}" style="--subject-color:${esc(s?.color||colors[0])}">
  <div class="block-title"><input type="checkbox" aria-label="Concluir bloco" data-action="toggle-block" data-id="${esc(b.id)}" ${b.done?'checked':''} ${!t?'disabled':''}><strong>${esc(s?.name||'Matéria')}</strong><button class="mini" data-action="edit-block" data-id="${esc(b.id)}" title="Editar bloco">✎</button></div>
- <p>${esc(t?.name||'Aguardando assunto')}</p>
+ <p>${t?`<button type="button" class="schedule-topic-link" data-action="open-topic-from-schedule" data-id="${esc(t.id)}">${esc(t.name)}</button>`:'Aguardando assunto'}</p>
  ${!b.done&&(b.cycleReason==='delay'||b.originalDate)?`<div class="late-label">↻ Reagendado por atraso (${fmt(b.cycleFrom||b.originalDate)})</div>`:''}
  ${!b.done&&b.cycleReason==='review'?`<div class="review-label">↻ Ciclo de revisão</div>`:''}
  ${b.locked?'<span class="pill">Travado</span>':b.detached?'<span class="pill">Manual</span>':''}
@@ -374,10 +374,49 @@ function notes(){
  <div class="chat-log" id="chatLog" aria-live="polite">${messages.map(m=>`<div class="bubble ${m.role==='user'?'user':''}">${esc(m.text)}</div>`).join('')||'<p class="muted small">Escolha uma ação ou escreva uma pergunta sobre o assunto.</p>'}</div>
  <form id="chatForm" class="chat-form"><textarea id="chatInput" rows="2" placeholder="Pergunte sobre o assunto..." required></textarea><button class="primary" ${chatBusy?'disabled':''}>Enviar</button><span class="muted small">Enter envia · Shift+Enter quebra linha</span></form></section></div>`:'<div class="empty">Cadastre um assunto para usar o caderno.</div>'}`;
 }
+function normalizeWikiName(value){
+ return String(value||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('pt-BR').trim().replace(/\s+/g,' ');
+}
+function parseWikiSpec(spec){
+ const split=String(spec||'').indexOf('|');
+ const target=(split<0?spec:String(spec).slice(0,split)).trim();
+ const alias=split<0?'':String(spec).slice(split+1).trim();
+ return {target,display:alias||target};
+}
+function resolveWikiTarget(name){
+ const key=normalizeWikiName(name);if(!key)return null;
+ const matches=state.topics.filter(t=>normalizeWikiName(t.name)===key);
+ return matches.length===1?matches[0]:null;
+}
+function wikiLinkMarkup(spec){
+ const {target,display}=parseWikiSpec(spec),found=resolveWikiTarget(target);
+ return found?`<button type="button" class="wiki-link" data-action="open-linked-topic" data-id="${esc(found.id)}" title="Abrir ${esc(found.name)}">${esc(display)}</button>`:`<span class="wiki-link unresolved" title="Assunto sem destino: ${esc(target)}">${esc(display)}<span aria-hidden="true">?</span></span>`;
+}
+function renderWikiMarkdown(text){
+ const links=[];
+ const marked=String(text||'').replace(/\[\[([^\]\n]+)\]\]/g,(_,spec)=>{
+  const token=`\uE000WIKI${links.length}\uE001`;links.push(wikiLinkMarkup(spec));return token;
+ });
+ const html=esc(marked).split('\n').map(line=>line.startsWith('### ')?'<h3>'+line.slice(4)+'</h3>':line.startsWith('## ')?'<h2>'+line.slice(3)+'</h2>':line.startsWith('# ')?'<h2>'+line.slice(2)+'</h2>':line.startsWith('- ')?'<div>• '+line.slice(2)+'</div>':'<div>'+line+'</div>').join('');
+ return html.replace(/\uE000WIKI(\d+)\uE001/g,(_,i)=>links[Number(i)]||'');
+}
+function topicBacklinks(id){
+ const result=[],seen=new Set(),target=topic(id);if(!target)return result;
+ for(const source of state.topics){
+  if(source.id===id||seen.has(source.id))continue;
+  const refs=[...String(source.notes||'').matchAll(/\[\[([^\]\n]+)\]\]/g)];
+  if(refs.some(([,spec])=>resolveWikiTarget(parseWikiSpec(spec).target)?.id===id)){seen.add(source.id);result.push(source)}
+ }
+ return result;
+}
+function backlinksMarkup(id){
+ const items=topicBacklinks(id);
+ return `<section class="wiki-backlinks" id="hubBacklinks"><h3>Referenciado por</h3>${items.length?`<ul>${items.map(t=>`<li><button type="button" class="wiki-backlink" data-action="open-linked-topic" data-id="${esc(t.id)}">${esc(t.name)} <span>· ${esc(subject(t.subject)?.name||'Matéria')}</span></button></li>`).join('')}</ul>`:'<p class="muted small">Nenhum assunto referencia esta nota ainda.</p>'}</section>`;
+}
 function preview(){
  const el=$('#notePreview'),t=topic(noteTopic);if(!el||!t)return;
- // Renderização limitada e escapada. HTML digitado é sempre tratado como texto.
- el.innerHTML=esc(t.notes).split('\n').map(l=>l.startsWith('### ')?'<h3>'+l.slice(4)+'</h3>':l.startsWith('## ')?'<h2>'+l.slice(3)+'</h2>':l.startsWith('# ')?'<h2>'+l.slice(2)+'</h2>':l.startsWith('- ')?'<div>• '+l.slice(2)+'</div>':'<div>'+l+'</div>').join('');
+ // Renderização limitada e escapada; só os controles internos gerados acima viram HTML.
+ el.innerHTML=renderWikiMarkdown(t.notes);
 }
 function render(){
  renderNav();rollover();
@@ -613,6 +652,12 @@ function handleAction(action,id){
  case 'folder-open':curriculumFolder=id;filterSubject=id;return render();
  case 'folder-back':curriculumFolder='';filterSubject='';return render();
  case 'open-hub':return openTopicHub(id);
+ case 'open-linked-topic':return topic(id)?openTopicHub(id):toast('Conteúdo não encontrado.');
+ case 'open-topic-from-schedule':{
+  const selected=topic(id);if(!selected)return toast('Conteúdo não encontrado.');
+  page='curriculum';curriculumFolder=selected.subject;filterSubject=selected.subject;query='';filterStatus='';
+  render();openTopicHub(selected.id);return;
+ }
  case 'logout':return signOut();
  case 'plan-config':return planForm();
  case 'plan-add-row':{
@@ -686,7 +731,7 @@ document.addEventListener('submit',e=>{
 });
 document.addEventListener('input',e=>{
  if(e.target.id==='search'){query=e.target.value;$('#topicResults').innerHTML=topicResults()}
- if(e.target.id==='noteEditor'){const t=topic(noteTopic);if(t){t.notes=e.target.value;salvarDados();preview()}}
+ if(e.target.id==='noteEditor'){const t=topic(noteTopic);if(t){t.notes=e.target.value;salvarDados();preview();const panel=$('#hubBacklinks');if(panel)panel.outerHTML=backlinksMarkup(t.id)}}
 });
 document.addEventListener('change',e=>{
  const el=e.target;

@@ -149,7 +149,7 @@ function renderTopicHub(){
  <label>Acertos<input name="correct" type="number" min="0" max="1000000" required placeholder="Acertos"></label><button class="secondary" type="submit">Registrar</button></form>
  ${hubReviewStrip(t)}</section>
  <div class="hub-tabs" role="tablist">${[['bizus','Bizus'],['video','Videoaula'],['notes','Anotações']].map(([id,label])=>`<button role="tab" aria-selected="${hubTab===id}" class="${hubTab===id?'active':''}" data-hub-action="tab" data-id="${id}">${label}</button>`).join('')}</div>
- <section class="hub-tab-content" role="tabpanel">${hubTab==='bizus'?hubBizus(t):hubTab==='video'?hubVideo(t):`<label>Anotações sincronizadas com o Caderno<textarea rows="15" data-hub-field="notes" placeholder="Escreva em Markdown...">${esc(t.notes)}</textarea></label><p class="muted small">Salvamento automático.</p>`}</section></div>`;
+ <section class="hub-tab-content" role="tabpanel">${hubTab==='bizus'?hubBizus(t):hubTab==='video'?hubVideo(t):`<label>Anotações sincronizadas com o Caderno<textarea rows="15" data-hub-field="notes" placeholder="Escreva em Markdown...">${esc(t.notes)}</textarea></label><p class="muted small">Salvamento automático · links internos no formato [[Assunto]] ou [[Assunto|apelido]].</p><details class="hub-note-preview"><summary>Prévia dos links</summary><div id="hubNotePreview" class="muted">${renderWikiMarkdown(t.notes)}</div></details>${backlinksMarkup(t.id)}`}</section></div>`;
 }
 function scheduleHubReview(t){
  const next=nextReview(t),kind=next?.date?next.kind:'base';
@@ -210,6 +210,10 @@ document.addEventListener('input',e=>{
  else if(field==='video-note')t.video.note=e.target.value;
  else return;
  salvarDados();
+ if(field==='notes'){
+  const preview=$('#hubNotePreview');if(preview)preview.innerHTML=renderWikiMarkdown(t.notes);
+  const panel=$('#hubBacklinks');if(panel)panel.outerHTML=backlinksMarkup(t.id);
+ }
 });
 document.addEventListener('change',e=>{
  const el=e.target,field=el.dataset?.hubField,t=topic(hubId);if(!t||!field)return;
