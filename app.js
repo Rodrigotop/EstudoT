@@ -13,19 +13,30 @@ const hours = min => (min/60).toLocaleString('pt-BR',{maximumFractionDigits:1});
 const clamp = (v,min,max) => Math.max(min,Math.min(max,Number(v)||0));
 const statuses = ['Não iniciado','Em estudo','Revisão','Dominado'];
 const colors = ['#38bdf8','#818cf8','#34d399','#fbbf24','#f472b6','#a78bfa'];
-const STUDY_TOKEN_KEY='atlas-study-token';
-let studySyncReady=false,studyRevision=0,studySyncTimer=null,studySyncBusy=false,studySyncDirty=false;
-function studyAccessToken(){try{return sessionStorage.getItem(STUDY_TOKEN_KEY)||''}catch{return ''}}
+let currentUser=null,authMode='login',studySyncReady=false,studyRevision=0,studySyncTimer=null,studySyncBusy=false,studySyncDirty=false,tickTimer=null;
+function studyLocalKey(userId){return KEY+'-user-'+userId}
+function saveLocalStudyState(){
+ const key=currentUser?studyLocalKey(currentUser.id):KEY;
+ localStorage.setItem(key,JSON.stringify(state));
+ if(currentUser)localStorage.setItem('atlas-account-initialized','1');
+}
+function prepareLocalStudyState(user){
+ try{
+  const saved=localStorage.getItem(studyLocalKey(user.id));
+  if(saved){state=migrateStudyData(JSON.parse(saved));return}
+  if(localStorage.getItem('atlas-account-initialized'))state=migrateStudyData(seed());
+ }catch{}
+}
 function scheduleStudySave(){
- if(!studySyncReady||!studyAccessToken())return;
+ if(!studySyncReady||!currentUser)return;
  clearTimeout(studySyncTimer);studySyncTimer=setTimeout(pushStudyState,900);
 }
 async function pushStudyState(){
- if(!studySyncReady||!studyAccessToken())return;
+ if(!studySyncReady||!currentUser)return;
  if(studySyncBusy){studySyncDirty=true;return}
  studySyncBusy=true;const snapshot=JSON.stringify(state);
  try{
-  const r=await fetch('/api/study',{method:'PUT',headers:{'Content-Type':'application/json',Authorization:'Bearer '+studyAccessToken()},body:JSON.stringify({payload:JSON.parse(snapshot),revision:studyRevision})});
+  const r=await fetch('/api/study',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({payload:JSON.parse(snapshot),revision:studyRevision})});
   if(r.status===409){studySyncReady=false;toast('O MySQL mudou em outra sessão. Recarregue a página antes de continuar sincronizando.');return}
   if(!r.ok)throw Error('sync');
   const result=await r.json();studyRevision=result.revision;
@@ -33,20 +44,70 @@ async function pushStudyState(){
  finally{studySyncBusy=false;if(studySyncDirty){studySyncDirty=false;scheduleStudySave()}}
 }
 async function connectStudyDatabase(){
- const token=studyAccessToken();if(!token)return;
+ if(!currentUser)return;
  studySyncReady=false;const before=JSON.stringify(state);
  try{
-  const r=await fetch('/api/study',{headers:{Authorization:'Bearer '+token}});
+  const r=await fetch('/api/study');
   if(!r.ok)throw Error('connect');
   const remote=await r.json(),changed=JSON.stringify(state)!==before;
   studyRevision=Number(remote.revision)||0;
-  if(remote.payload&&!changed)state=migrateStudyData({...remote.payload,chat:remote.payload.chat||{},endpoint:remote.payload.endpoint||''});
+  if(remote.payload&&!changed){
+   const old=JSON.stringify(state),next=migrateStudyData({...remote.payload,chat:remote.payload.chat||{},endpoint:remote.payload.endpoint||''});
+   if(old!==JSON.stringify(next))try{localStorage.setItem(KEY+'-pre-login-'+currentUser.id,old)}catch{}
+   state=next;
+  }
   studySyncReady=true;
-  try{localStorage.setItem(KEY,JSON.stringify(state))}catch{}
+  try{saveLocalStudyState()}catch{}
   render();
   if(!remote.payload||changed||JSON.stringify(state)!==JSON.stringify(remote.payload))scheduleStudySave();
-  toast(remote.payload?'Dados sincronizados com MySQL.':'Dados locais conectados ao MySQL.');
- }catch{toast('Não conectou ao MySQL. Confira o token e as variáveis do Railway.')}
+  toast(remote.payload?'Dados sincronizados com sua conta.':'Dados locais conectados à sua conta.');
+ }catch{studySyncReady=false;throw Error('Não foi possível carregar os dados da conta no MySQL.')}
+}
+function showAuthScreen(mode='login',message=''){
+ authMode=mode;currentUser=null;studySyncReady=false;
+ const app=$('#appShell'),screen=$('#authScreen');if(app)app.hidden=true;if(!screen)return;screen.hidden=false;
+ screen.innerHTML=`<section class="auth-card"><div class="brand-mark">✳</div><div class="eyebrow">Atlas · Workspace de estudos</div><h1>${mode==='register'?'Crie sua conta':'Entre na sua conta'}</h1><p class="muted">Seus assuntos, anotações e cronograma ficam sincronizados na sua conta.</p>
+ <div class="auth-tabs"><button type="button" data-auth-mode="login" class="${mode==='login'?'active':''}">Entrar</button><button type="button" data-auth-mode="register" class="${mode==='register'?'active':''}">Registrar</button></div>
+ <form id="authForm" class="auth-form">${mode==='register'?'<label>Nome<input name="displayName" maxlength="100" autocomplete="name" placeholder="Como quer aparecer no app"></label>':''}
+ <label>Email<input type="email" name="email" maxlength="254" autocomplete="email" required></label>
+ <label>Senha<input type="password" name="password" minlength="10" maxlength="256" autocomplete="${mode==='register'?'new-password':'current-password'}" required></label>
+ ${mode==='register'?'<p class="muted small">Use uma senha com pelo menos 10 caracteres.</p>':''}
+ ${message?`<p class="auth-message" role="alert">${esc(message)}</p>`:''}
+ <button type="submit" class="primary">${mode==='register'?'Criar conta':'Entrar'}</button></form>
+ <p class="muted small auth-foot">A conexão com MySQL precisa estar configurada no servidor.</p></section>`;
+}
+async function submitAuthForm(form){
+ const fd=new FormData(form),button=form.querySelector('button[type="submit"]');button.disabled=true;
+ try{
+  const endpoint=authMode==='register'?'/api/auth/register':'/api/auth/login';
+  const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:fd.get('email'),password:fd.get('password'),displayName:fd.get('displayName')||''})});
+  const result=await response.json();if(!response.ok)throw Error(result.error||'Não foi possível autenticar.');
+  await enterAccount(result.user);
+ }catch(e){showAuthScreen(authMode,e.message||'Não foi possível conectar ao servidor.')}
+}
+async function enterAccount(user){
+ currentUser=user;
+ try{
+  prepareLocalStudyState(user);
+  await connectStudyDatabase();
+  $('#currentUserName').textContent=user.displayName||user.email;
+  $('#authScreen').hidden=true;$('#appShell').hidden=false;
+  if(state.timer?.running&&timerRemaining()===0)finishTimer();
+  render();if(!tickTimer)tickTimer=setInterval(tick,1000);
+ }catch(e){showAuthScreen(authMode,e.message||'Não foi possível carregar sua conta.')}
+}
+async function bootAuth(){
+ if(typeof fetch!=='function'){render();if(!tickTimer)tickTimer=setInterval(tick,1000);return}
+ try{
+  const response=await fetch('/api/auth/me');
+  if(response.ok){const result=await response.json();await enterAccount(result.user)}
+  else showAuthScreen('login',response.status===503?'O MySQL ainda não está conectado no servidor.':'');
+ }catch{showAuthScreen('login','Não foi possível acessar o servidor de contas.')}
+}
+async function signOut(){
+ closeModal();
+ try{await fetch('/api/auth/logout',{method:'POST'})}catch{}
+ currentUser=null;studySyncReady=false;clearTimeout(studySyncTimer);showAuthScreen('login','Você saiu da sua conta.');
 }
 const icons = {
  overview:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -89,7 +150,7 @@ function seed(){
  return {version:1,subjects,topics,sessions,blocks,timer:null,chat:{},endpoint:'',demo:true};
 }
 function salvarDados(){
- try{localStorage.setItem(KEY,JSON.stringify(state));scheduleStudySave();return true}
+ try{saveLocalStudyState();scheduleStudySave();return true}
  catch(e){toast('Não foi possível salvar neste navegador. Verifique o armazenamento.');return false}
 }
 function load(){
@@ -533,24 +594,18 @@ function exportData(){
  a.href=url;a.download='atlas-estudos-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 function settings(){
- const dbToken=studyAccessToken();
- modal('Dados e integração',`<p class="muted">Os dados ficam neste navegador. Exporte uma cópia antes de limpar o armazenamento.</p>
+ modal('Conta e integração',`<p class="muted">Os dados são salvos na sua conta e sincronizados com MySQL. Exporte uma cópia antes de limpar dados de estudo.</p>
+ <p class="muted small">Conta atual: <strong>${esc(currentUser?.email||'')}</strong></p>
  <label class="row"><input type="checkbox" name="api" ${state.endpoint?'checked':''}> Usar API do servidor em /api/assist</label>
  <label>Token de acesso à IA (se exigido pelo servidor)<input type="password" name="token" autocomplete="off" placeholder="Deixe vazio para manter o token da sessão"></label>
  <p class="muted small">A API exige iniciar server.js com a chave Gemini no ambiente. Sem ela, o assistente usa respostas locais.</p>
- <label class="row"><input type="checkbox" name="db" ${dbToken?'checked':''}> Sincronizar dados com MySQL</label>
- <label>Token de sincronização MySQL<input type="password" name="dbToken" autocomplete="off" placeholder="${dbToken?'Deixe vazio para manter o token da sessão':'Informe o STUDY_ACCESS_TOKEN do Railway'}"></label>
- <p class="muted small">Configure MYSQL_URL e STUDY_ACCESS_TOKEN nas variáveis do servidor. A sincronização usa esta sessão do navegador.</p>
+ ${btn('Sair da conta','logout','secondary')}
  ${btn('Exportar dados JSON','export','secondary')}
  ${btn('Limpar dados de estudo','clear-data','danger')}`,'Salvar',fd=>{
   state.endpoint=fd.has('api')?'/api/assist':'';
-  const enableDb=fd.has('db'),newDbToken=String(fd.get('dbToken')||'').trim();
-  if(enableDb&&!newDbToken&&!studyAccessToken())return toast('Informe o token de sincronização do Railway.');
-  try{
-   if(!state.endpoint)sessionStorage.removeItem('atlas-ai-token');else if(fd.get('token'))sessionStorage.setItem('atlas-ai-token',fd.get('token'));
-   if(enableDb){if(newDbToken)sessionStorage.setItem(STUDY_TOKEN_KEY,newDbToken)}else{sessionStorage.removeItem(STUDY_TOKEN_KEY);studySyncReady=false}
-  }catch(e){return toast('Não foi possível guardar o token nesta sessão.')}
-  salvarDados();closeModal();render();if(enableDb)connectStudyDatabase();toast('Configurações salvas.');
+  try{if(!state.endpoint)sessionStorage.removeItem('atlas-ai-token');else if(fd.get('token'))sessionStorage.setItem('atlas-ai-token',fd.get('token'))}
+  catch(e){return toast('Não foi possível guardar o token nesta sessão.')}
+  salvarDados();closeModal();render();toast('Configurações salvas.');
  });
 }
 function handleAction(action,id){
@@ -558,6 +613,7 @@ function handleAction(action,id){
  case 'folder-open':curriculumFolder=id;filterSubject=id;return render();
  case 'folder-back':curriculumFolder='';filterSubject='';return render();
  case 'open-hub':return openTopicHub(id);
+ case 'logout':return signOut();
  case 'plan-config':return planForm();
  case 'plan-add-row':{
   const rows=$('#planRows');if(!rows)return;
@@ -618,11 +674,13 @@ function handleAction(action,id){
 }
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.authMode){showAuthScreen(b.dataset.authMode);return}
  if(b.dataset.page)return go(b.dataset.page);
  if(b.dataset.action==='plan-remove-row'){e.preventDefault();b.closest('.plan-row').remove();return}
  if(b.dataset.action){e.preventDefault();handleAction(b.dataset.action,b.dataset.id)}
 });
 document.addEventListener('submit',e=>{
+ if(e.target.id==='authForm'){e.preventDefault();submitAuthForm(e.target)}
  if(e.target.id==='modalForm'){e.preventDefault();if(modalHandler)modalHandler(new FormData(e.target))}
  if(e.target.id==='chatForm'){e.preventDefault();sendChat($('#chatInput').value)}
 });
@@ -658,8 +716,5 @@ $('#menuToggle').addEventListener('click',()=>$('#sidebar').classList.toggle('op
 $('#openTimer').addEventListener('click',()=>go('timer'));
 $('#openTimer').innerHTML=icon('timer');$('#openSettings').innerHTML=icon('settings');
 $('#todayLabel').textContent=new Date().toLocaleDateString('pt-BR',{weekday:'short',day:'numeric',month:'short'}).replaceAll('.','');
-// Recupera uma sessão encerrada enquanto a aba estava fechada.
-if(state.timer?.running&&timerRemaining()===0)finishTimer();
-render();setInterval(tick,1000);
-if(studyAccessToken())connectStudyDatabase();
-document.addEventListener('visibilitychange',()=>{if(!document.hidden){rollover();tick()}});
+bootAuth();
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&currentUser){rollover();tick()}});

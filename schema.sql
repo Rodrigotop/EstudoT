@@ -12,7 +12,7 @@ CREATE TABLE IF NOT EXISTS app_users (
   UNIQUE KEY uq_app_users_email (email)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- Conta de workspace usada hoje pelo token STUDY_ACCESS_TOKEN.
+-- Conta de workspace reservada para compatibilidade de dados antigos.
 -- Não tem senha e não pode iniciar login até login_enabled ser ativado.
 INSERT IGNORE INTO app_users (id, email, password_hash, display_name, login_enabled)
 VALUES (1, NULL, NULL, 'Workspace principal', 0);

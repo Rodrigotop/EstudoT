@@ -10,12 +10,13 @@
   <script src="app.js" defer></script>
 </head>
 <body>
-  <div class="shell">
+  <main id="authScreen" class="auth-screen"></main>
+  <div class="shell" id="appShell" hidden>
     <aside class="sidebar" id="sidebar">
       <div class="brand"><span class="brand-mark">✳</span><div><strong>Atlas</strong><small>STUDY WORKSPACE</small></div></div>
       <div class="nav-label">WORKSPACE</div>
       <nav id="navigation" aria-label="Navegação principal"></nav>
-      <div class="sidebar-bottom"><div class="profile-avatar">E</div><div><strong>Estudante</strong><small>Workspace pessoal</small></div></div>
+      <div class="sidebar-bottom"><div class="profile-avatar">E</div><div class="grow"><strong id="currentUserName">Estudante</strong><small>Conta sincronizada</small></div><button class="link-button" data-action="logout">Sair</button></div>
     </aside>
     <div class="main">
       <header class="topbar">
