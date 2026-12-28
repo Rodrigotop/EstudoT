@@ -57,13 +57,10 @@ function curriculum(){
  <div id="topicResults">${topicResults()}</div>`;
 }
 function topicEditorPage(t){
- const s=subject(t.subject);
- return head(esc(s?.name||'Matérias e assuntos'),'Conteúdo do assunto','Escreva e organize o material deste assunto.')+
- `<div class="folder-breadcrumb">${btn('← Voltar para '+esc(s?.name||'matéria'),'back-to-subject','link-button',t.subject)}<span> / ${esc(t.name)}</span></div>
- <section class="note-workspace"><header class="note-workspace-head"><div><div class="eyebrow">${esc(s?.name||'Matéria')}</div><h2>${esc(t.name)}</h2><p class="muted small">Nota vinculada a este assunto · salva automaticamente</p></div><div class="row note-workspace-actions">${btn('Bizus e videoaula','open-hub-tools','secondary',t.id)}${btn('Editar progresso e questões','edit-topic','secondary',t.id)}</div></header>
- <div class="note-workspace-bar"><span class="pill ${t.status==='Dominado'?'good':'blue'}">${esc(t.status)}</span><span class="pill">Domínio ${t.mastery}%</span><span class="pill">${t.total?`${t.correct}/${t.total} questões certas`:'Sem questões registradas'}</span></div>
- <div class="note-edit-grid"><section class="panel note-editor-panel"><div class="panel-head"><div><h2>Editor do assunto</h2><p class="muted small">Escreva o conteúdo detalhado · links internos `[[Assunto]]` ou `[[Assunto|apelido]]`</p></div></div><div class="note-format-toolbar" aria-label="Formatação do assunto">${[['bold','B'],['italic','I'],['h1','H1'],['h2','H2'],['bullet','• Lista'],['quote','❞'],['code','Código'],['wikilink','[[ Link ]]']].map(([kind,label])=>`<button type="button" class="secondary" data-note-format="${kind}" title="${label}">${label}</button>`).join('')}</div><textarea id="noteEditor" rows="24" placeholder="# ${esc(t.name)}&#10;&#10;Escreva suas anotações aqui...">${esc(t.notes)}</textarea><div class="note-editor-footer"><span class="muted small">Salvamento automático e sincronização com sua conta.</span></div></section>
- <aside class="note-preview-column"><section class="panel"><div class="panel-head"><div><h2>Prévia</h2><p class="muted small">Visualização atual do conteúdo</p></div></div><div id="notePreview" class="muted note-preview"></div></section><section class="panel">${backlinksMarkup(t.id)}</section></aside></div></section>`;
+ // Reuse the established note editor and autosave path so the selected assunto
+ // always edits the same notes field used by the Caderno.
+ noteTopic=t.id;
+ return notes();
 }
 function matchingTopics(){
  const q=query.trim().toLocaleLowerCase('pt-BR');
