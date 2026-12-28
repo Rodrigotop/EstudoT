@@ -647,12 +647,74 @@ function exportData(){
  const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}),url=URL.createObjectURL(blob),a=document.createElement('a');
  a.href=url;a.download='atlas-estudos-'+today()+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
+function canonicalImportName(value){
+ return normalizeWikiName(value).replace(/[^a-z0-9]+/g,' ').trim().split(/\s+/).filter(Boolean).sort().join(' ');
+}
+function mergeLegacyStudyBackup(legacy){
+ if(!legacy||!Array.isArray(legacy.subjects)||!legacy.grid||!Array.isArray(legacy.grid.slots))throw Error('Esse arquivo não tem matérias e grade no formato esperado.');
+ const subjects=state.subjects.map(s=>({...s})),topics=state.topics.map(t=>({...t,video:{...(t.video||{})},bizus:[...(t.bizus||[])],reviews:[...(t.reviews||[])]}));
+ const subjectMap=new Map(),topicMap=new Map();let addedSubjects=0,addedTopics=0,matchedTopics=0;
+ for(const incoming of legacy.subjects){
+  if(!incoming?.id||!incoming?.name)continue;
+  let existing=subjects.find(s=>s.id===incoming.id)||subjects.find(s=>normalizeWikiName(s.name)===normalizeWikiName(incoming.name));
+  if(!existing){let id=incoming.id;if(subjects.some(s=>s.id===id))id=uid();existing={id,name:String(incoming.name),color:incoming.color||colors[subjects.length%colors.length],goal:incoming.goal,priority:incoming.priority};subjects.push(existing);addedSubjects++}
+  else{if(existing.goal==null&&incoming.goal!=null)existing.goal=incoming.goal;if(!existing.priority&&incoming.priority)existing.priority=incoming.priority}
+  subjectMap.set(incoming.id,existing.id);
+  for(const source of Array.isArray(incoming.topics)?incoming.topics:[]){
+   if(!source?.id||!source?.name)continue;
+   const sid=existing.id;
+   let target=topics.find(t=>t.id===source.id&&t.subject===sid)||topics.find(t=>t.subject===sid&&normalizeWikiName(t.name)===normalizeWikiName(source.name))||topics.find(t=>t.subject===sid&&canonicalImportName(t.name)===canonicalImportName(source.name));
+   const rawStatus=source.status==='Não visto'?'Não iniciado':statuses.includes(source.status)?source.status:'Não iniciado';
+   const mastery=Array.isArray(source.checks)&&source.checks.length?Math.round(source.checks.filter(Boolean).length*100/source.checks.length):0;
+   if(!target){let id=source.id;if(topics.some(t=>t.id===id))id=uid();target={id,subject:sid,name:String(source.name),status:rawStatus,mastery,correct:0,total:0,notes:String(source.notes||''),bizus:[],video:{url:'',watched:false,minute:0,note:''},reviews:[],lastReview:''};topics.push(target);addedTopics++}
+   else{
+    matchedTopics++;
+    const rank=x=>Math.max(0,statuses.indexOf(x));if(rank(rawStatus)>rank(target.status))target.status=rawStatus;
+    target.mastery=Math.max(Number(target.mastery)||0,mastery);
+    if(!target.notes&&source.notes)target.notes=String(source.notes);
+   }
+   if(Array.isArray(source.checks))target.legacyChecks=[...source.checks];
+   if(source.theoryDate)target.theoryDate=String(source.theoryDate);
+   topicMap.set(source.id,target.id);
+  }
+ }
+ const questionTotals=new Map();
+ for(const q of Array.isArray(legacy.questions)?legacy.questions:[]){const id=topicMap.get(q.topic);if(!id)continue;const item=questionTotals.get(id)||{total:0,correct:0};item.total+=Math.max(0,Number(q.total)||0);item.correct+=Math.max(0,Number(q.right)||0);questionTotals.set(id,item)}
+ for(const [id,q] of questionTotals){const t=topics.find(x=>x.id===id);if(t){t.total=Math.max(Number(t.total)||0,q.total);t.correct=Math.max(Number(t.correct)||0,q.correct)}}
+ const shiftNames=['Manhã','Tarde','Noite'],slots=legacy.grid.slots.map(slot=>({id:String(slot.id||uid()),day:Math.max(0,Math.min(6,Number(slot.day)||0)),shift:shiftNames[Math.max(0,Math.min(2,Number(slot.shift)||0))],subject:subjectMap.get(slot.subject)||slot.subject||'*',topic:'',randomized:true,minutes:Math.max(1,Math.min(180,Number(slot.min)||30))}));
+ const importedBlocks=[];
+ for(const [weekStart,rows] of Object.entries(legacy.weeks||{}))for(const row of Array.isArray(rows)?rows:[]){
+  const topicId=topicMap.get(row.topic);if(!topicId)continue;
+  const date=addDays(weekStart,Math.max(0,Math.min(6,Number(row.day)||0))),shift=shiftNames[Math.max(0,Math.min(2,Number(row.shift)||0))],slotSubject=subjectMap.get(row.subject)||topics.find(t=>t.id===topicId)?.subject;
+  const occurrence=row.origin==='auto'&&row.tpl?`${row.tpl}@${date}`:undefined;
+  importedBlocks.push({id:String(row.id||uid()),topic:topicId,date,shift,minutes:Math.max(1,Math.min(180,Number(row.min)||30)),done:!!row.done,...(row.done?{doneAt:date}:{}),...(occurrence?{occurrence,randomized:true}:{}),...(slotSubject?{slotSubject}:{}),...(row.origin!=='auto'?{detached:true}:{}),...(row.lock?{locked:true}:{}),...(row.why==='atraso'?{cycleReason:'delay'}:row.why==='ciclo'?{cycleReason:'new'}:{}),...(row.late?{originalDate:String(row.late)}:{}),...(row.time?{time:String(row.time)}:{})});
+ }
+ const keptBlocks=state.blocks.filter(b=>!b.occurrence||b.done||b.detached||b.locked||b.id===state.timer?.block);
+ const blocks=[...keptBlocks];
+ for(const incoming of importedBlocks){
+  const same=blocks.find(b=>b.date===incoming.date&&b.topic===incoming.topic&&(b.shift||'Manhã')===incoming.shift&&(Number(b.minutes)||25)===incoming.minutes);
+  if(same){same.done=!!(same.done||incoming.done);if(same.done&&!same.doneAt)same.doneAt=incoming.doneAt||incoming.date;if(incoming.occurrence&&!same.detached&&!same.locked){same.occurrence=incoming.occurrence;same.randomized=true;same.slotSubject=incoming.slotSubject}continue}
+  if(blocks.some(b=>b.id===incoming.id))incoming.id=uid();blocks.push(incoming);
+ }
+ const nextPlan={enabled:!!(legacy.exam?.date&&slots.length),start:String(legacy.grid.start||today()),exam:String(legacy.exam?.date||addDays(today(),56)),entries:slots,skipped:Array.isArray(legacy.grid.skip)?legacy.grid.skip:[]};
+ return {...state,subjects,topics,blocks,plan:nextPlan,legacyGoals:Array.isArray(legacy.goals)?legacy.goals:state.legacyGoals||[],legacyStudyBackup:{exam:legacy.exam?.name||'',updatedAt:legacy.updatedAt||''},cyclePending:state.cyclePending||[],_importStats:{addedSubjects,addedTopics,matchedTopics,blocks:importedBlocks.length}};
+}
+async function importStudyBackup(){
+ const input=$('#studyImportFile'),file=input?.files?.[0];if(!file)return toast('Escolha o arquivo JSON primeiro.');
+ let merged;try{merged=mergeLegacyStudyBackup(JSON.parse(await file.text()))}catch(e){return toast(e.message||'Não foi possível ler o backup.')}
+ const stats=merged._importStats;delete merged._importStats;
+ confirmAction('Importar backup do cronograma?',`Vou acrescentar ${stats.addedSubjects} matérias e ${stats.addedTopics} assuntos, relacionar ${stats.matchedTopics} assuntos já existentes sem duplicá-los e importar ${stats.blocks} blocos do cronograma. As notas e os registros de estudo atuais serão preservados; a grade fixa será atualizada com a prova ${merged.legacyStudyBackup.exam||'informada no arquivo'}.`,()=>{
+  state=merged;toast('Backup importado. Sincronizando com sua conta.');
+ });
+}
 function settings(){
  modal('Conta e integração',`<p class="muted">Os dados são salvos na sua conta e sincronizados com MySQL. Exporte uma cópia antes de limpar dados de estudo.</p>
  <p class="muted small">Conta atual: <strong>${esc(currentUser?.email||'')}</strong></p>
  <label class="row"><input type="checkbox" name="api" ${state.endpoint?'checked':''}> Usar API do servidor em /api/assist</label>
  <label>Token de acesso à IA (se exigido pelo servidor)<input type="password" name="token" autocomplete="off" placeholder="Deixe vazio para manter o token da sessão"></label>
  <p class="muted small">A API exige iniciar server.js com a chave Gemini no ambiente. Sem ela, o assistente usa respostas locais.</p>
+ <label>Importar conteúdos e cronograma de backup<input id="studyImportFile" type="file" accept=".json,application/json"></label>
+ ${btn('Importar arquivo selecionado','import-study','secondary')}
  ${btn('Sair da conta','logout','secondary')}
  ${btn('Exportar dados JSON','export','secondary')}
  ${btn('Limpar dados de estudo','clear-data','danger')}`,'Salvar',fd=>{
@@ -668,6 +730,7 @@ function handleAction(action,id){
  case 'folder-back':curriculumFolder='';filterSubject='';return render();
  case 'open-hub':return openTopicHub(id);
  case 'open-hub-tools':return openTopicTools(id);
+ case 'import-study':return importStudyBackup();
  case 'open-linked-topic':return topic(id)?openTopicHub(id):toast('Conteúdo não encontrado.');
  case 'open-topic-from-schedule':{
   const selected=topic(id);if(!selected)return toast('Conteúdo não encontrado.');
