@@ -109,7 +109,7 @@ function youtubeId(value){
 }
 function openTopicHub(id){
  const t=topic(id);if(!t)return;
- curriculumFolder=t.subject;curriculumTopic=id;filterSubject=t.subject;hubId=id;noteTopic=id;page='curriculum';render();
+ curriculumFolder=t.subject;curriculumTopic=id;filterSubject=t.subject;hubId=id;noteTopic=id;page='notes';render();
 }
 function openTopicTools(id,tab='bizus'){
  if(!topic(id))return;
