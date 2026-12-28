@@ -101,7 +101,11 @@ function youtubeId(value){
 }
 function openTopicHub(id){
  if(!topic(id))return;
- hubId=id;hubTab='bizus';hubEdit='';hubDelete='';videoLoaded=false;
+ hubId=id;noteTopic=id;page='notes';render();
+}
+function openTopicTools(id,tab='bizus'){
+ if(!topic(id))return;
+ hubId=id;hubTab=tab;hubEdit='';hubDelete='';videoLoaded=false;
  renderTopicHub();const d=$('#topicDrawer');if(!d.open)d.showModal();
 }
 function closeTopicHub(){const d=$('#topicDrawer');if(d.open)d.close();hubId='';render()}
