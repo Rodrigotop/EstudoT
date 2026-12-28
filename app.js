@@ -369,8 +369,8 @@ function notes(){
  return head('Espaço de escrita','Caderno digital','Anotações por assunto e assistência de estudo.',btn('Configurar dados e API','settings'))+
  `${t?`<section class="note-workspace"><header class="note-workspace-head"><div><div class="eyebrow">${esc(subject(t.subject)?.name||'Matéria')}</div><h2>${esc(t.name)}</h2><p class="muted small">Nota vinculada ao assunto · salva automaticamente</p></div><div class="row note-workspace-actions">${btn('← Assuntos','go-curriculum','secondary')}${btn('Bizus e videoaula','open-hub-tools','secondary',t.id)}</div></header>
  <div class="note-workspace-bar"><label class="grow">Abrir outra nota<select id="noteTopic">${state.topics.map(x=>`<option value="${x.id}" ${x.id===noteTopic?'selected':''}>${esc(subject(x.subject)?.name)} · ${esc(x.name)}</option>`).join('')}</select></label><span class="pill ${t.status==='Dominado'?'good':'blue'}">${esc(t.status)}</span><span class="pill">Domínio ${t.mastery}%</span></div>
- <section class="panel note-editor-panel"><div class="panel-head"><div><h2>Editor</h2><p class="muted small">Markdown · links internos `[[Assunto]]` ou `[[Assunto|apelido]]`</p></div></div><textarea id="noteEditor" rows="24" placeholder="# ${esc(t.name)}&#10;&#10;Escreva suas anotações aqui...">${esc(t.notes)}</textarea><div class="note-editor-footer"><span class="muted small">Suas alterações são sincronizadas com o Caderno.</span>${btn('Editar progresso e questões','edit-topic','link-button',t.id)}</div></section>
- <div class="note-lower-grid"><section class="panel"><details open><summary class="note-section-title">Prévia da nota</summary><div id="notePreview" class="muted note-preview"></div></details></section><section class="panel">${backlinksMarkup(t.id)}</section></div>
+ <div class="note-edit-grid"><section class="panel note-editor-panel"><div class="panel-head"><div><h2>Editor da nota</h2><p class="muted small">Escreva o conteúdo detalhado · links internos `[[Assunto]]` ou `[[Assunto|apelido]]`</p></div></div><div class="note-format-toolbar" aria-label="Formatação da nota">${[['bold','B'],['italic','I'],['h1','H1'],['h2','H2'],['bullet','• Lista'],['quote','❞'],['code','Código'],['wikilink','[[ Link ]]']].map(([kind,label])=>`<button type="button" class="secondary" data-note-format="${kind}" title="${label}">${label}</button>`).join('')}</div><textarea id="noteEditor" rows="24" placeholder="# ${esc(t.name)}&#10;&#10;Escreva suas anotações aqui...">${esc(t.notes)}</textarea><div class="note-editor-footer"><span class="muted small">Salvamento automático e sincronização com o Caderno.</span>${btn('Editar progresso e questões','edit-topic','link-button',t.id)}</div></section>
+ <aside class="note-preview-column"><section class="panel"><div class="panel-head"><div><h2>Prévia</h2><p class="muted small">Visualização atual da nota</p></div></div><div id="notePreview" class="muted note-preview"></div></section><section class="panel">${backlinksMarkup(t.id)}</section></aside></div>
  <details class="panel note-assistant"><summary class="note-section-title">Assistente de estudo</summary><div class="panel-head"><p class="muted small">${state.endpoint?'API configurada':'Assistente local por modelos de resposta'}</p><span class="pill blue">PrometheAI</span></div><div class="row">${['Resumo','Mapa de erros','Questões'].map(x=>btn(x,'chat-prompt','secondary',x)).join('')}</div><div class="chat-log" id="chatLog" aria-live="polite">${messages.map(m=>`<div class="bubble ${m.role==='user'?'user':''}">${esc(m.text)}</div>`).join('')||'<p class="muted small">Escolha uma ação ou escreva uma pergunta sobre o assunto.</p>'}</div><form id="chatForm" class="chat-form"><textarea id="chatInput" rows="2" placeholder="Pergunte sobre o assunto..." required></textarea><button class="primary" ${chatBusy?'disabled':''}>Enviar</button><span class="muted small">Enter envia · Shift+Enter quebra linha</span></form></details></section>`:'<div class="empty">Cadastre um assunto para usar o caderno.</div>'}`;
 }
 function normalizeWikiName(value){
@@ -396,7 +396,8 @@ function renderWikiMarkdown(text){
  const marked=String(text||'').replace(/\[\[([^\]\n]+)\]\]/g,(_,spec)=>{
   const token=`\uE000WIKI${links.length}\uE001`;links.push(wikiLinkMarkup(spec));return token;
  });
- const html=esc(marked).split('\n').map(line=>line.startsWith('### ')?'<h3>'+line.slice(4)+'</h3>':line.startsWith('## ')?'<h2>'+line.slice(3)+'</h2>':line.startsWith('# ')?'<h2>'+line.slice(2)+'</h2>':line.startsWith('- ')?'<div>• '+line.slice(2)+'</div>':'<div>'+line+'</div>').join('');
+ const formatted=esc(marked).split('\n').map(line=>line.replace(/\*\*(.+?)\*\*/g,'<strong>$1</strong>').replace(/(^|[^*])\*([^*]+)\*(?!\*)/g,'$1<em>$2</em>').replace(/`([^`]+)`/g,'<code>$1</code>')).join('\n');
+ const html=formatted.split('\n').map(line=>line.startsWith('### ')?'<h3>'+line.slice(4)+'</h3>':line.startsWith('## ')?'<h2>'+line.slice(3)+'</h2>':line.startsWith('# ')?'<h2>'+line.slice(2)+'</h2>':line.startsWith('- ')?'<div>• '+line.slice(2)+'</div>':line.startsWith('> ')?'<blockquote>'+line.slice(2)+'</blockquote>':'<div>'+line+'</div>').join('');
  return html.replace(/\uE000WIKI(\d+)\uE001/g,(_,i)=>links[Number(i)]||'');
 }
 function topicBacklinks(id){
@@ -423,6 +424,21 @@ function render(){
  $('#content').innerHTML=views[page]();$('#content').classList.remove('fade-in');void $('#content').offsetWidth;$('#content').classList.add('fade-in');
  if(page==='timer')updateClock();
  if(page==='notes'){preview();const log=$('#chatLog');if(log)log.scrollTop=log.scrollHeight}
+}
+function formatNote(kind){
+ const el=$('#noteEditor');if(!el)return;
+ const start=el.selectionStart,end=el.selectionEnd,selected=el.value.slice(start,end),lineStart=el.value.lastIndexOf('\n',Math.max(0,start-1))+1;
+ let before='',after='',replacement=selected||'texto';
+ if(kind==='bold'){before='**';after='**'}
+ else if(kind==='italic'){before='*';after='*'}
+ else if(kind==='code'){before='`';after='`'}
+ else if(kind==='wikilink'){before='[[';after=']]';replacement=selected||'Nome do assunto'}
+ else if(kind==='h1'||kind==='h2'||kind==='bullet'||kind==='quote'){
+  const lineEnd=el.value.indexOf('\n',start)<0?el.value.length:el.value.indexOf('\n',start),line=el.value.slice(lineStart,lineEnd),prefix=kind==='h1'?'# ':kind==='h2'?'## ':kind==='bullet'?'- ':'> ';
+  const updated=line.startsWith(prefix)?line.slice(prefix.length):prefix+line;
+  el.setRangeText(updated,lineStart,lineEnd,'select');el.dispatchEvent(new Event('input',{bubbles:true}));el.focus();el.setSelectionRange(lineStart,lineStart+updated.length);return;
+ }
+ const value=before+replacement+after;el.setRangeText(value,start,end,'select');el.dispatchEvent(new Event('input',{bubbles:true}));el.focus();el.setSelectionRange(start+before.length,start+before.length+replacement.length);
 }
 const options=(items,value,label=x=>x.name)=>items.map(x=>`<option value="${esc(x.id)}" ${x.id===value?'selected':''}>${esc(label(x))}</option>`).join('');
 let modalHandler=null;
@@ -720,6 +736,7 @@ function handleAction(action,id){
 document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.authMode){showAuthScreen(b.dataset.authMode);return}
+ if(b.dataset.noteFormat){formatNote(b.dataset.noteFormat);return}
  if(b.dataset.page)return go(b.dataset.page);
  if(b.dataset.action==='plan-remove-row'){e.preventDefault();b.closest('.plan-row').remove();return}
  if(b.dataset.action){e.preventDefault();handleAction(b.dataset.action,b.dataset.id)}
