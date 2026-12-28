@@ -34,7 +34,13 @@ npm start
 
 Ative **Usar API do servidor** em Configurações. Ao enviar uma mensagem, o assunto, a matéria, as notas e a pergunta são enviados ao Google Gemini pelo servidor local. A chave permanece no servidor. Consulte a [referência da API](https://ai.google.dev/api/generate-content).
 
-O servidor escuta apenas em 127.0.0.1. Esta integração é destinada ao uso local. Para disponibilizá-la na internet, implemente autenticação, limites de requisição e controles de acesso antes de publicar.
+Localmente, sem a variável PORT, o servidor escuta em 127.0.0.1. Em ambientes com PORT, como Railway, ele escuta em 0.0.0.0. A API de IA em servidor público exige também AI_ACCESS_TOKEN. Informe esse token em Configurações para a sessão atual do navegador. Sem token configurado no servidor, a API pública fica desabilitada.
+
+## Deploy no Railway
+
+Conecte o serviço ao repositório e use `npm start` como comando de inicialização. Railway fornece `PORT` automaticamente. A rota `/health` responde com status 200 e pode ser usada como health check. Gere o domínio público nas configurações de rede do serviço.
+
+Para usar o Gemini, configure `GEMINI_API_KEY` e um `AI_ACCESS_TOKEN` longo e aleatório nas variáveis do serviço. Guarde o token em segredo. Ative a API nas configurações da aplicação e informe o token. O acesso à IA pode gerar custos no provedor. Para uso público amplo, implemente autenticação individual, limites de requisição e monitoramento de custos.
 
 ## Dados e futura integração
 

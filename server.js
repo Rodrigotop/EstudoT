@@ -2,7 +2,18 @@
 const http = require('node:http');
 const fs = require('node:fs');
 const path = require('node:path');
+const { timingSafeEqual } = require('node:crypto');
 const port = Number(process.env.PORT || 3000);
+// Railway injeta PORT e precisa de um listener acessível pelo proxy.
+const host = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
+const publicServer = host !== '127.0.0.1' && host !== 'localhost';
+function authorized(req) {
+ const expected = process.env.AI_ACCESS_TOKEN;
+ if (!expected) return !publicServer;
+ const supplied = (req.headers.authorization || '').replace(/^Bearer /, '');
+ const a = Buffer.from(supplied), b = Buffer.from(expected);
+ return a.length === b.length && timingSafeEqual(a,b);
+}
 const assets = {'/':['index.html','text/html; charset=utf-8'],'/index.html':['index.html','text/html; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8']};
 function json(res,status,data){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
@@ -15,9 +26,16 @@ async function readJson(req){
 }
 const server=http.createServer(async(req,res)=>{
  const pathname=new URL(req.url,'http://localhost').pathname;
+ if(pathname==='/health' && req.method==='GET')return json(res,200,{status:'ok'});
  // Restringe o endpoint de IA à própria origem quando o navegador envia Origin.
  if(pathname==='/api/assist'&&req.method==='POST'){
-  if(req.headers.origin && req.headers.origin!==`http://${req.headers.host}`)return json(res,403,{error:'Origem inválida.'});
+  if(req.headers.origin){
+   try {
+    const origin=new URL(req.headers.origin);
+    if(!['http:','https:'].includes(origin.protocol)||origin.host!==req.headers.host)return json(res,403,{error:'Origem inválida.'});
+   } catch {return json(res,403,{error:'Origem inválida.'})}
+  }
+  if(!authorized(req))return json(res,401,{error:'Configure AI_ACCESS_TOKEN e informe o token na sessão.'});
   if(!process.env.GEMINI_API_KEY)return json(res,503,{error:'Configure GEMINI_API_KEY no servidor.'});
   try{
    const input=await readJson(req);
@@ -46,4 +64,4 @@ const server=http.createServer(async(req,res)=>{
   res.writeHead(200,{'Content-Type':asset[1],'X-Content-Type-Options':'nosniff'});res.end(data);
  });
 });
-server.listen(port,'127.0.0.1',()=>console.log(`Atlas disponível em http://localhost:${port}`));
+server.listen(port,host,()=>console.log(`Atlas disponível em http://${host}:${port}`));

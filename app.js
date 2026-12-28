@@ -296,7 +296,8 @@ async function sendChat(text){
  let answer;
  try{
   if(state.endpoint){
-   const r=await fetch('/api/assist',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({topic:t.name,subject:subject(t.subject)?.name,notes:t.notes,message:text})});
+   const token=sessionStorage.getItem('atlas-ai-token');
+   const r=await fetch('/api/assist',{method:'POST',headers:{'Content-Type':'application/json',...(token?{Authorization:'Bearer '+token}:{})},body:JSON.stringify({topic:t.name,subject:subject(t.subject)?.name,notes:t.notes,message:text})});
    if(!r.ok)throw Error('API indisponível');const data=await r.json();if(!data.answer)throw Error('Resposta vazia');answer=data.answer;
   }else answer=localReply(text,t);
  }catch(e){answer='Não foi possível consultar a API. Verifique a configuração do servidor.\n\n'+localReply(text,t)}
@@ -310,9 +311,14 @@ function exportData(){
 function settings(){
  modal('Dados e integração',`<p class="muted">Os dados ficam neste navegador. Exporte uma cópia antes de limpar o armazenamento.</p>
  <label class="row"><input type="checkbox" name="api" ${state.endpoint?'checked':''}> Usar API do servidor em /api/assist</label>
+ <label>Token de acesso à IA (se exigido pelo servidor)<input type="password" name="token" autocomplete="off" placeholder="Deixe vazio para manter o token da sessão"></label>
  <p class="muted small">A API exige iniciar server.js com a chave Gemini no ambiente. Sem ela, o assistente usa respostas locais.</p>
  ${btn('Exportar dados JSON','export','secondary')}
- ${btn('Limpar dados de estudo','clear-data','danger')}`,'Salvar',fd=>{state.endpoint=fd.has('api')?'/api/assist':'';salvarDados();closeModal();render();toast('Configurações salvas.')});
+ ${btn('Limpar dados de estudo','clear-data','danger')}`,'Salvar',fd=>{
+  state.endpoint=fd.has('api')?'/api/assist':'';
+  try{if(!state.endpoint)sessionStorage.removeItem('atlas-ai-token');else if(fd.get('token'))sessionStorage.setItem('atlas-ai-token',fd.get('token'))}catch(e){return toast('Não foi possível guardar o token nesta sessão.')}
+  salvarDados();closeModal();render();toast('Configurações salvas.');
+ });
 }
 function handleAction(action,id){
  switch(action){
