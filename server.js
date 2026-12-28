@@ -11,11 +11,25 @@ const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 const publicServer = host !== '127.0.0.1' && host !== 'localhost';
 const dbConfigured = !!(process.env.MYSQL_URL || (process.env.MYSQLHOST && process.env.MYSQLUSER && process.env.MYSQLDATABASE));
-const dbPool = dbConfigured ? mysql.createPool(process.env.MYSQL_URL || {
+// O MySQL 8+ exige allowPublicKeyRetrieval sem TLS; no Railway o tráfego usa a rede privada.
+const dbConfig = {allowPublicKeyRetrieval:true,...(process.env.MYSQL_URL ? {uri:process.env.MYSQL_URL} : {
  host:process.env.MYSQLHOST,port:Number(process.env.MYSQLPORT||3306),user:process.env.MYSQLUSER,
- password:process.env.MYSQLPASSWORD,database:process.env.MYSQLDATABASE,waitForConnections:true,
- connectionLimit:10,queueLimit:0
-}) : null;
+ password:process.env.MYSQLPASSWORD,database:process.env.MYSQLDATABASE
+})};
+const dbPool = dbConfigured ? mysql.createPool({...dbConfig,waitForConnections:true,connectionLimit:10,queueLimit:0}) : null;
+// Cria as tabelas de schema.sql ao iniciar; o script pode rodar várias vezes sem apagar dados.
+async function applySchema(){
+ const connection=await mysql.createConnection({...dbConfig,multipleStatements:true});
+ try{await connection.query(fs.readFileSync(path.join(__dirname,'schema.sql'),'utf8'))}
+ finally{await connection.end()}
+}
+function initDatabase(){
+ applySchema().then(()=>console.log('MySQL conectado; tabelas prontas.')).catch(e=>{
+  console.error('Falha ao preparar o MySQL, nova tentativa em 5 s:',e.code||e.message);
+  setTimeout(initDatabase,5000);
+ });
+}
+if(dbConfigured)initDatabase();
 function authorized(req) {
  const expected=process.env.AI_ACCESS_TOKEN;
  if(!expected)return !publicServer;

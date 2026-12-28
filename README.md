@@ -55,7 +55,7 @@ O app oferece cadastro, login e saída da conta. Senhas são armazenadas com has
 
 1. No Railway, adicione um serviço MySQL ao mesmo projeto do app.
 2. No serviço web do Atlas, crie `MYSQL_URL` como referência à variável `MYSQL_URL` do serviço MySQL (por exemplo `${{MySQL.MYSQL_URL}}`, usando o nome real do seu serviço).
-3. Abra o console SQL do MySQL e execute [`schema.sql`](schema.sql).
+3. O servidor executa [`schema.sql`](schema.sql) ao iniciar e cria as tabelas que faltarem.
 4. Faça deploy do serviço web e use **Registrar** para criar uma conta.
 
 Também é possível configurar as variáveis individuais `MYSQLHOST`, `MYSQLPORT`, `MYSQLUSER`, `MYSQLPASSWORD` e `MYSQLDATABASE`; `MYSQL_URL` é preferível dentro do Railway. As tabelas `app_users` e `auth_sessions` preparam contas e sessões revogáveis. O schema também cria um workspace legado sem login habilitado; não há senha padrão.
