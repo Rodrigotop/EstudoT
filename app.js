@@ -73,13 +73,18 @@ function load(){
 }
 const weekdays=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
 const shifts=['Manhã','Tarde','Noite'];
-function planAssignment(entry){
+function planCandidates(entry){
  const fixed=topic(entry.topic);
- if(fixed)return {topic:fixed.id,subject:fixed.subject,randomized:false};
+ if(fixed)return [{topic:fixed.id,subject:fixed.subject}];
  const subjects=entry.subject&&entry.subject!=='*'?[subject(entry.subject)].filter(Boolean):state.subjects;
- const candidates=subjects.flatMap(s=>state.topics.filter(t=>t.subject===s.id).map(t=>({topic:t.id,subject:s.id})));
- if(!candidates.length)return null;
- const chosen=candidates[Math.floor(Math.random()*candidates.length)];
+ return subjects.flatMap(s=>state.topics.filter(t=>t.subject===s.id).map(t=>({topic:t.id,subject:s.id})));
+}
+function planAssignment(entry,previous=[]){
+ const candidates=planCandidates(entry);if(!candidates.length)return null;
+ if(topic(entry.topic))return {...candidates[0],randomized:false};
+ const recent=new Set(previous.slice(-candidates.length));
+ const available=candidates.filter(x=>!recent.has(x.topic));
+ const chosen=(available.length?available:candidates)[Math.floor(Math.random()*(available.length||candidates.length))];
  return {...chosen,randomized:true};
 }
 // Cada ocorrência mantém uma chave estável para evitar duplicações ao reabrir a grade.
@@ -92,7 +97,8 @@ function syncPlan(){
   for(const e of p.entries.filter(e=>e.day===day)){
    const occurrence=e.id+'@'+d;
    if(keys.has(occurrence))continue;
-   const assignment=planAssignment(e);if(!assignment)continue;
+   const previous=state.blocks.filter(b=>b.randomized&&b.occurrence?.startsWith(e.id+'@')&&b.date<d).sort((a,c)=>a.date.localeCompare(c.date)).map(b=>b.topic);
+   const assignment=planAssignment(e,previous);if(!assignment)continue;
    state.blocks.push({id:uid(),topic:assignment.topic,slotSubject:assignment.subject,date:d,minutes:e.minutes,shift:e.shift,done:false,occurrence,randomized:assignment.randomized});
    keys.add(occurrence);changed=true;
   }
@@ -119,6 +125,18 @@ function rollover(){
  if(!p?.enabled)return;
  const before=JSON.stringify([state.blocks,state.cyclePending||[]]);
  const entries=new Map(p.entries.map(e=>[e.id,e]));
+ const randomHistory=new Map();
+ const randomBlocks=state.blocks.filter(b=>b.randomized&&b.occurrence&&entries.get(b.occurrence.split('@')[0])?.randomized).sort((a,c)=>a.date.localeCompare(c.date));
+ for(const b of randomBlocks){
+  const entry=entries.get(b.occurrence.split('@')[0]),previous=randomHistory.get(entry.id)||[],candidates=planCandidates(entry);
+  if(!candidates.length)continue;
+  const recent=new Set(previous.slice(-candidates.length));
+  const current=candidates.find(x=>x.topic===b.topic&&!recent.has(x.topic));
+  const available=candidates.filter(x=>!recent.has(x.topic));
+  const chosen=current||(available.length?available:candidates)[Math.floor(Math.random()*(available.length||candidates.length))];
+  b.topic=chosen.topic;b.slotSubject=chosen.subject;
+  randomHistory.set(entry.id,[...previous,chosen.topic]);
+ }
  const automaticAll=state.blocks.filter(b=>b.occurrence&&!b.detached&&!b.locked&&!b.done&&!b.archived&&b.id!==state.timer?.block);
  for(const b of automaticAll){
   const [entryId,slotDate]=b.occurrence.split('@'),entry=entries.get(entryId);
