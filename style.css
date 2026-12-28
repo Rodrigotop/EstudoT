@@ -29,6 +29,7 @@
 .block-tools svg{width:14px;height:14px}.notebook-link{justify-self:start;border:1px solid #304057;border-radius:18px;padding:5px 9px;color:#abc3dd}
 .block-bottom{justify-content:flex-start;border-top:1px solid #28364a;padding-top:7px}
 .late-label{color:#fbbf24;background:#382b18;border:1px solid #61491e;border-radius:7px;padding:6px;font-size:11px}
+.review-label{color:#a5b4fc;background:#242b49;border:1px solid #38446b;border-radius:7px;padding:6px;font-size:11px}
 dialog:has(.plan-row){width:min(760px,calc(100% - 28px))}.plan-row{display:grid;grid-template-columns:1fr 1fr 2fr 75px 28px;gap:8px;align-items:end;padding:10px 0;border-bottom:1px solid var(--line)}
 .plan-row input,.plan-row select{width:100%;padding:8px}.plan-row .mini{margin-bottom:5px}
 @media(max-width:800px){.schedule-grid .day-col{flex:0 0 175px}.schedule-grid .day-col.selected{flex:0 0 205px}.plan-row{grid-template-columns:1fr 1fr}.plan-topic{grid-column:span 2}.plan-row .mini{justify-self:end}}

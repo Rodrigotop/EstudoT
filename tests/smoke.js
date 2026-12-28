@@ -29,9 +29,43 @@ for (const [page,needle] of [['curriculum','Matérias e assuntos'],['schedule','
  assert.ok(element('#content').innerHTML.includes(needle),page+' renderiza');
 }
 assert.equal(run("esc('<script>')"),'&lt;script&gt;');
-run("state.blocks.push({id:'late',topic:'t6',date:addDays(today(),-2),minutes:25,done:false});rollover()");
-assert.equal(run("state.blocks.find(b=>b.id==='late').originalDate"),run('addDays(today(),-2)'));
-assert.ok(run("state.blocks.find(b=>b.id==='late').date>=today()"));
+run(`
+ state.topics.find(t=>t.id==='t4').status='Não iniciado';
+ state.topics.find(t=>t.id==='t4').lastReview='';
+ state.topics.push({id:'t7',subject:'pt',name:'Novo',status:'Não iniciado',mastery:0,correct:0,total:0});
+ state.plan={enabled:true,start:addDays(today(),-4),exam:addDays(today(),16),entries:[
+  {id:'e1',topic:'t1',day:0,shift:'Manhã',minutes:25},
+  {id:'e2',topic:'t4',day:1,shift:'Manhã',minutes:25},
+  {id:'e3',topic:'t7',day:2,shift:'Manhã',minutes:25},
+  {id:'e4',topic:'t2',day:3,shift:'Manhã',minutes:25}
+ ]};
+ state.blocks=[
+  {id:'late',topic:'t1',date:addDays(today(),-4),occurrence:'e1@'+addDays(today(),-4)},
+  ...[0,4,8,12,16].map((n,i)=>({id:'slot'+i,topic:['t4','t7','t1','t4','t7'][i],date:addDays(today(),n),occurrence:['e2','e3','e1','e2','e3'][i]+'@'+addDays(today(),n)})),
+  {id:'dc',topic:'t2',date:today(),occurrence:'e4@'+today()},
+  {id:'manual',topic:'t4',date:addDays(today(),-1),detached:true},
+  {id:'done',topic:'t6',date:addDays(today(),-2),done:true}
+ ];
+ const template=JSON.stringify(state.plan);
+ rollover();
+`);
+assert.equal(run("state.blocks.find(b=>b.id==='late').archived"),true);
+assert.equal(run("state.blocks.find(b=>b.id==='slot0').topic"),'t1','atraso entra no próximo slot da matéria');
+assert.equal(run("state.blocks.find(b=>b.id==='slot0').cycleReason"),'delay');
+assert.equal(run("state.blocks.find(b=>b.id==='slot1').topic"),'t4','fila deslocada');
+assert.equal(run("state.blocks.find(b=>b.id==='slot2').topic"),'t7','cascata mantém inéditos');
+assert.equal(run("state.blocks.find(b=>b.id==='manual').date"),run('addDays(today(),-1)'));
+assert.equal(run("state.blocks.find(b=>b.id==='done').topic"),'t6');
+assert.equal(run("state.blocks.find(b=>b.id==='dc').slotSubject"),'dc','outra matéria preservada');
+assert.equal(run('JSON.stringify(state.plan)===template'),true,'molde preservado');
+run("state.blocks.find(b=>b.id==='slot0').done=true;state.blocks.find(b=>b.id==='slot0').doneAt=today();rollover()");
+assert.equal(run("state.blocks.find(b=>b.id==='slot3').cycleReason"),'review');
+assert.equal(run("state.blocks.find(b=>b.id==='slot3').topic"),'t1','revisão após assuntos inéditos');
+run("state.blocks.find(b=>b.id==='slot1').locked=true;state.blocks.find(b=>b.id==='slot1').topic='t7';rollover()");
+assert.equal(run("state.blocks.find(b=>b.id==='slot1').topic"),'t7','slot travado permanece intacto');
+run("state.blocks=state.blocks.filter(b=>b.id==='late');rollover()");
+assert.equal(run("state.cyclePending[0].topic"),'t1','atraso sem slot fica na fila');
+run('state=seed()');
 const before=run('state.sessions.length');
 run("state.timer={mode:'focus25',topic:'t1',block:'b1',end:Date.now(),running:true,remaining:0};finishTimer()");
 assert.equal(run('state.sessions.length'),before+1);

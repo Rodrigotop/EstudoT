@@ -19,6 +19,12 @@ O primeiro acesso carrega matérias e registros de exemplo. Em **Configurações
 - Em **Matérias e assuntos**, gerencie matérias e edite status, domínio, acertos, total de questões e última revisão.
 - Em **Cronograma**, adicione, mova e conclua blocos. Ao abrir a aplicação ou atualizar a tela, blocos vencidos são movidos para o primeiro dia sem bloco pendente. A data original é preservada e o bloco fica destacado como recuperação. Entre atrasados, domínio e acerto menores recebem prioridade.
 - Em **Grade fixa até a prova**, configure início, data da prova, dias, períodos e duração dos blocos. A grade gera ocorrências semanais até a prova. É possível restaurar uma semana, desligar a grade e editar, ordenar ou reagendar blocos individuais. Blocos concluídos e alterações manuais são preservados ao editar ou desligar a grade.
+
+### Cascata e ciclo de revisão
+
+A grade da Semana 1 permanece como molde de matérias, dias e períodos. O recálculo distribui os assuntos nos slots automáticos da mesma matéria. Um assunto vencido entra no próximo slot disponível e desloca os seguintes. Quando não há slot até a prova, o atraso aparece na fila de pendências.
+
+Após os atrasos, o ciclo usa os assuntos ainda não estudados e, em seguida, revisões dos assuntos concluídos há mais tempo. As revisões futuras são projeções e são recalculadas a cada conclusão. Use **Travar** para proteger um bloco automático. Blocos editados manualmente, travados, concluídos ou com timer ativo ficam preservados. As alterações são salvas no navegador.
 - Em **Timer de foco**, escolha matéria, assunto e duração. Sessões de foco concluídas registram tempo e 2 XP por minuto. Pausas não geram XP. O timer recupera o término após fechar a aba. Reiniciar descarta a sessão em andamento mediante confirmação.
 - Em **Conquistas**, acompanhe níveis, medalhas e ranking pessoal de semanas por tempo estudado. As medalhas refletem os dados atuais.
 - Em **Caderno digital**, edite notas em Markdown simples, consulte a prévia e converse com o PrometheAI. Sem API, o assistente usa roteiros locais e as notas disponíveis.
