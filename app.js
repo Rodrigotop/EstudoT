@@ -366,8 +366,8 @@ function weeklyRanking(){
 function notes(){
  if(!topic(noteTopic))noteTopic=state.topics[0]?.id||'';
  const t=topic(noteTopic), messages=state.chat[noteTopic]||[];
- return head('Espaço de escrita','Caderno digital','Anotações por assunto e assistência de estudo.',btn('Configurar dados e API','settings'))+
- `${t?`<section class="note-workspace"><header class="note-workspace-head"><div><div class="eyebrow">${esc(subject(t.subject)?.name||'Matéria')}</div><h2>${esc(t.name)}</h2><p class="muted small">Nota vinculada ao assunto · salva automaticamente</p></div><div class="row note-workspace-actions">${btn('← Assuntos','go-curriculum','secondary')}${btn('Bizus e videoaula','open-hub-tools','secondary',t.id)}</div></header>
+ return head(esc(subject(t?.subject)?.name||'Matérias e assuntos'),'Conteúdo do assunto','Escreva e organize o material detalhado deste assunto.',btn('Configurar dados e API','settings'))+
+ `${t?`<section class="note-workspace"><header class="note-workspace-head"><div><div class="eyebrow">${esc(subject(t.subject)?.name||'Matéria')}</div><h2>${esc(t.name)}</h2><p class="muted small">Nota vinculada ao assunto · salva automaticamente</p></div><div class="row note-workspace-actions">${btn('← Voltar para matéria','back-to-subject','secondary',t.subject)}${btn('Bizus e videoaula','open-hub-tools','secondary',t.id)}</div></header>
  <div class="note-workspace-bar"><label class="grow">Abrir outra nota<select id="noteTopic">${state.topics.map(x=>`<option value="${x.id}" ${x.id===noteTopic?'selected':''}>${esc(subject(x.subject)?.name)} · ${esc(x.name)}</option>`).join('')}</select></label><span class="pill ${t.status==='Dominado'?'good':'blue'}">${esc(t.status)}</span><span class="pill">Domínio ${t.mastery}%</span></div>
  <div class="note-edit-grid"><section class="panel note-editor-panel"><div class="panel-head"><div><h2>Editor da nota</h2><p class="muted small">Escreva o conteúdo detalhado · links internos `[[Assunto]]` ou `[[Assunto|apelido]]`</p></div></div><div class="note-format-toolbar" aria-label="Formatação da nota">${[['bold','B'],['italic','I'],['h1','H1'],['h2','H2'],['bullet','• Lista'],['quote','❞'],['code','Código'],['wikilink','[[ Link ]]']].map(([kind,label])=>`<button type="button" class="secondary" data-note-format="${kind}" title="${label}">${label}</button>`).join('')}</div><textarea id="noteEditor" rows="24" placeholder="# ${esc(t.name)}&#10;&#10;Escreva suas anotações aqui...">${esc(t.notes)}</textarea><div class="note-editor-footer"><span class="muted small">Salvamento automático e sincronização com o Caderno.</span>${btn('Editar progresso e questões','edit-topic','link-button',t.id)}</div></section>
  <aside class="note-preview-column"><section class="panel"><div class="panel-head"><div><h2>Prévia</h2><p class="muted small">Visualização atual da nota</p></div></div><div id="notePreview" class="muted note-preview"></div></section><section class="panel">${backlinksMarkup(t.id)}</section></aside></div>
@@ -423,11 +423,10 @@ function render(){
  const views={overview,curriculum,schedule,timer:timerPage,ranking:rank,notes};
  $('#content').innerHTML=views[page]();$('#content').classList.remove('fade-in');void $('#content').offsetWidth;$('#content').classList.add('fade-in');
  if(page==='timer')updateClock();
- if(page==='curriculum')updateSubjectNotePreview();
  if(page==='notes'){preview();const log=$('#chatLog');if(log)log.scrollTop=log.scrollHeight}
 }
-function formatNote(kind,editorId='noteEditor'){
- const el=$('#'+editorId);if(!el)return;
+function formatNote(kind){
+ const el=$('#noteEditor');if(!el)return;
  const start=el.selectionStart,end=el.selectionEnd,selected=el.value.slice(start,end),lineStart=el.value.lastIndexOf('\n',Math.max(0,start-1))+1;
  let before='',after='',replacement=selected||'texto';
  if(kind==='bold'){before='**';after='**'}
@@ -729,6 +728,7 @@ function handleAction(action,id){
  switch(action){
  case 'folder-open':curriculumFolder=id;filterSubject=id;return render();
  case 'folder-back':curriculumFolder='';filterSubject='';return render();
+ case 'back-to-subject':if(subject(id)){page='curriculum';curriculumFolder=id;filterSubject=id;return render()}return go('curriculum');
  case 'open-hub':return openTopicHub(id);
  case 'open-hub-tools':return openTopicTools(id);
  case 'import-study':return importStudyBackup();
@@ -801,7 +801,6 @@ document.addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
  if(b.dataset.authMode){showAuthScreen(b.dataset.authMode);return}
  if(b.dataset.noteFormat){formatNote(b.dataset.noteFormat);return}
- if(b.dataset.subjectFormat){formatNote(b.dataset.subjectFormat,'subjectEditor');return}
  if(b.dataset.page)return go(b.dataset.page);
  if(b.dataset.action==='plan-remove-row'){e.preventDefault();b.closest('.plan-row').remove();return}
  if(b.dataset.action){e.preventDefault();handleAction(b.dataset.action,b.dataset.id)}
@@ -814,7 +813,6 @@ document.addEventListener('submit',e=>{
 document.addEventListener('input',e=>{
  if(e.target.id==='search'){query=e.target.value;$('#topicResults').innerHTML=topicResults()}
  if(e.target.id==='noteEditor'){const t=topic(noteTopic);if(t){t.notes=e.target.value;salvarDados();preview();const panel=$('#hubBacklinks');if(panel)panel.outerHTML=backlinksMarkup(t.id)}}
- if(e.target.id==='subjectEditor'){const s=subject(curriculumFolder);if(s){s.notes=e.target.value;salvarDados();updateSubjectNotePreview()}}
 });
 document.addEventListener('change',e=>{
  const el=e.target;
