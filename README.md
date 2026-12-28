@@ -1,0 +1,62 @@
+# Atlas · Central de Estudos
+
+Aplicação responsiva de estudos em HTML, CSS e JavaScript puro. Inclui painel executivo, currículo, cronograma com recuperação automática, Pomodoro, conquistas e caderno com PrometheAI.
+
+## Executar
+
+Com Node.js 18 ou superior, abra um terminal nesta pasta e execute:
+
+```sh
+npm start
+```
+
+Acesse http://localhost:3000. Não há dependências para instalar. Também é possível abrir `index.html` diretamente para usar os recursos locais. O servidor é necessário para a integração com a API.
+
+## Primeiros passos
+
+O primeiro acesso carrega matérias e registros de exemplo. Em **Configurações**, use **Limpar dados de estudo** para começar com as três matérias iniciais vazias. Exporte uma cópia JSON antes de limpar dados importantes.
+
+- Em **Matérias e assuntos**, gerencie matérias e edite status, domínio, acertos, total de questões e última revisão.
+- Em **Cronograma**, adicione, mova e conclua blocos. Ao abrir a aplicação ou atualizar a tela, blocos vencidos são movidos para o primeiro dia sem bloco pendente. A data original é preservada e o bloco fica destacado como recuperação. Entre atrasados, domínio e acerto menores recebem prioridade.
+- Em **Timer de foco**, escolha matéria, assunto e duração. Sessões de foco concluídas registram tempo e 2 XP por minuto. Pausas não geram XP. O timer recupera o término após fechar a aba. Reiniciar descarta a sessão em andamento mediante confirmação.
+- Em **Conquistas**, acompanhe níveis, medalhas e ranking pessoal de semanas por tempo estudado. As medalhas refletem os dados atuais.
+- Em **Caderno digital**, edite notas em Markdown simples, consulte a prévia e converse com o PrometheAI. Sem API, o assistente usa roteiros locais e as notas disponíveis.
+
+## PrometheAI com Gemini
+
+Configure `GEMINI_API_KEY` no ambiente do processo do servidor. Opcionalmente defina `GEMINI_MODEL` e `PORT`. O arquivo `.env.example` documenta os nomes das variáveis. O servidor não carrega arquivos .env automaticamente.
+
+Exemplo no PowerShell, com a chave já disponível na variável de ambiente:
+
+```powershell
+npm start
+```
+
+Ative **Usar API do servidor** em Configurações. Ao enviar uma mensagem, o assunto, a matéria, as notas e a pergunta são enviados ao Google Gemini pelo servidor local. A chave permanece no servidor. Consulte a [referência da API](https://ai.google.dev/api/generate-content).
+
+O servidor escuta apenas em 127.0.0.1. Esta integração é destinada ao uso local. Para disponibilizá-la na internet, implemente autenticação, limites de requisição e controles de acesso antes de publicar.
+
+## Dados e futura integração
+
+Os dados são salvos na chave `atlas-study-v1` do `localStorage` do navegador. O armazenamento é específico da origem e do navegador. Abrir o arquivo diretamente e acessar pelo servidor podem gerar espaços de dados diferentes. A exportação JSON fica disponível em Configurações.
+
+`salvarDados()` centraliza a persistência em `app.js`. Para integrar Express e MySQL, adapte essa função para enviar os dados autenticados a `/api/salvar` e implemente também a leitura inicial. O servidor atual reserva essa rota com resposta 501. O esquema local inclui `subjects`, `topics`, `sessions`, `blocks`, `timer` e `chat`. Planeje validação, migrações, controle de concorrência e tratamento de falhas antes de ativar a sincronização.
+
+## Verificação
+
+```sh
+npm run check
+npm test
+```
+
+O teste de fumaça executa a lógica da aplicação em um ambiente DOM simulado e verifica navegação, persistência, timer e recuperação de blocos. A validação visual em navegadores e dispositivos reais permanece recomendada.
+
+## Arquivos
+
+| Arquivo | Papel |
+| --- | --- |
+| index.html | Estrutura e navegação |
+| style.css | Tema escuro e layout responsivo |
+| app.js | Interface, regras e persistência |
+| server.js | Servidor local e integração opcional com Gemini |
+| tests/smoke.js | Testes da lógica |

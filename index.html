@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0B0F19">
+  <title>Atlas — Central de Estudos</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <div class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand"><span class="brand-mark">✳</span><div><strong>Atlas</strong><small>STUDY WORKSPACE</small></div></div>
+      <div class="nav-label">WORKSPACE</div>
+      <nav id="navigation" aria-label="Navegação principal"></nav>
+      <div class="sidebar-bottom"><div class="profile-avatar">E</div><div><strong>Estudante</strong><small>Workspace pessoal</small></div></div>
+    </aside>
+    <div class="main">
+      <header class="topbar">
+        <button class="menu-toggle icon-button" id="menuToggle" aria-label="Abrir menu">☰</button>
+        <div class="breadcrumb"><span>Workspace</span><span class="slash">/</span><strong id="pageName">Visão geral</strong></div>
+        <div class="top-actions"><span id="todayLabel" class="date-label"></span><button class="icon-button" id="openTimer" aria-label="Abrir timer" title="Abrir timer"></button><button class="icon-button" data-action="settings" id="openSettings" aria-label="Configurações" title="Configurações"></button></div>
+      </header>
+      <main id="content" tabindex="-1"></main>
+    </div>
+  </div>
+  <dialog id="modal"><div id="modalContent"></div></dialog>
+  <div id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
