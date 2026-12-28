@@ -125,18 +125,6 @@ function rollover(){
  if(!p?.enabled)return;
  const before=JSON.stringify([state.blocks,state.cyclePending||[]]);
  const entries=new Map(p.entries.map(e=>[e.id,e]));
- const randomHistory=new Map();
- const randomBlocks=state.blocks.filter(b=>b.randomized&&b.occurrence&&entries.get(b.occurrence.split('@')[0])?.randomized).sort((a,c)=>a.date.localeCompare(c.date));
- for(const b of randomBlocks){
-  const entry=entries.get(b.occurrence.split('@')[0]),previous=randomHistory.get(entry.id)||[],candidates=planCandidates(entry);
-  if(!candidates.length)continue;
-  const recent=new Set(previous.slice(-candidates.length));
-  const current=candidates.find(x=>x.topic===b.topic&&!recent.has(x.topic));
-  const available=candidates.filter(x=>!recent.has(x.topic));
-  const chosen=current||(available.length?available:candidates)[Math.floor(Math.random()*(available.length||candidates.length))];
-  b.topic=chosen.topic;b.slotSubject=chosen.subject;
-  randomHistory.set(entry.id,[...previous,chosen.topic]);
- }
  const automaticAll=state.blocks.filter(b=>b.occurrence&&!b.detached&&!b.locked&&!b.done&&!b.archived&&b.id!==state.timer?.block);
  for(const b of automaticAll){
   const [entryId,slotDate]=b.occurrence.split('@'),entry=entries.get(entryId);
@@ -148,7 +136,9 @@ function rollover(){
    b.archived=true;b.missedTopic=b.topic;b.missedDate=b.date;
   }
  }
- const automatic=automaticAll.filter(b=>!b.randomized);
+ // A grade slot with an automatic topic participates in the same per-subject
+ // cascade as the source planner, so later weeks advance through the subject's topics.
+ const automatic=automaticAll;
  const studied=new Map();
  const record=(id,date)=>{if(id&&date&&(!studied.has(id)||date>studied.get(id)))studied.set(id,date)};
  for(const t of state.topics){
