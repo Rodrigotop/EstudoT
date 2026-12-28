@@ -58,8 +58,18 @@ function salvarDados(){
  catch(e){toast('Não foi possível salvar neste navegador. Verifique o armazenamento.');return false}
 }
 function load(){
- try{const raw=localStorage.getItem(KEY);if(raw){const s=JSON.parse(raw);if(s.version===1&&['subjects','topics','sessions','blocks'].every(k=>Array.isArray(s[k])))return {...s,chat:s.chat||{},endpoint:s.endpoint||''}}}catch(e){}
- return seed();
+ try{
+  const raw=localStorage.getItem(KEY);
+  if(raw){
+   const s=JSON.parse(raw);
+   if(s.version===1&&['subjects','topics','sessions','blocks'].every(k=>Array.isArray(s[k]))){
+    const migrated=migrateStudyData({...s,chat:s.chat||{},endpoint:s.endpoint||''});
+    try{localStorage.setItem(KEY,JSON.stringify(migrated))}catch(e){}
+    return migrated;
+   }
+  }
+ }catch(e){}
+ return migrateStudyData(seed());
 }
 const weekdays=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
 const shifts=['Manhã','Tarde','Noite'];
@@ -175,16 +185,6 @@ function overview(){
  ${state.subjects.map((s,i)=>{const ts=state.topics.filter(t=>t.subject===s.id);return `<div class="bar-row"><div class="bar-label"><span class="row">${dot(s)}${esc(s.name)}</span><strong>${ts.some(t=>t.total)?accuracy(ts)+'%':'—'}</strong></div>${bar(accuracy(ts),['','indigo','green'][i%3])}</div>`}).join('')||'<div class="empty">Nenhuma matéria cadastrada.</div>'}</section>
  <section class="panel"><div class="panel-head"><div><h2>Seu currículo</h2><p class="muted">Distribuição por matéria</p></div>${btn('Ver tudo','go-curriculum','link-button')}</div>
  ${state.subjects.map(s=>{const ts=state.topics.filter(t=>t.subject===s.id);return `<div class="subject-row">${dot(s)}<div class="grow"><strong>${esc(s.name)}</strong><div class="muted small">${ts.filter(t=>t.status==='Dominado').length} de ${ts.length} dominados</div></div></div>`}).join('')||'<div class="empty">Sem matérias.</div>'}</section></div>`;
-}
-function curriculum(){
- return head('Currículo dinâmico','Matérias e assuntos','Organize tópicos, resultados e revisões.',btn(icon('plus')+' Novo assunto','new-topic','primary'))+
- `<div class="toolbar"><input id="search" placeholder="Buscar assunto..." aria-label="Buscar assunto" value="${esc(query)}"><select id="subjectFilter" aria-label="Filtrar matéria"><option value="">Todas as matérias</option>${state.subjects.map(s=>`<option value="${esc(s.id)}" ${filterSubject===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}</select><select id="statusFilter" aria-label="Filtrar status"><option value="">Todos os status</option>${statuses.map(s=>`<option ${filterStatus===s?'selected':''}>${s}</option>`).join('')}</select>${btn('Gerenciar matérias','subjects')}</div>
- <div id="topicResults">${topicResults()}</div>`;
-}
-function topicResults(){
- const ts=state.topics.filter(t=>(!filterSubject||t.subject===filterSubject)&&(!filterStatus||t.status===filterStatus)&&((t.name+' '+(subject(t.subject)?.name||'')).toLocaleLowerCase('pt-BR').includes(query.toLocaleLowerCase('pt-BR'))));
- if(!ts.length)return '<div class="empty">Nenhum assunto encontrado. Ajuste os filtros ou cadastre um assunto.</div>';
- return `<div class="topic-grid">${ts.map(t=>`<article class="card topic-card"><div class="row between"><span class="row small muted">${dot(subject(t.subject))}${esc(subject(t.subject)?.name||'')}</span><span class="pill ${t.status==='Dominado'?'good':t.status==='Revisão'?'warn':'blue'}">${esc(t.status)}</span></div><h3>${esc(t.name)}</h3><div><div class="bar-label"><span>Domínio</span><strong>${t.mastery}%</strong></div>${bar(t.mastery,t.status==='Dominado'?'green':'')}</div><p class="muted small">Acerto: ${t.total?pct(t.correct,t.total)+'% ('+t.correct+'/'+t.total+')':'sem questões'} · Revisão: ${fmt(t.lastReview)}</p><div class="topic-actions">${btn('Caderno','open-note','link-button',t.id)}${btn('Editar','edit-topic','secondary',t.id)}</div></article>`).join('')}</div>`;
 }
 function schedule(){
  const p=state.plan, active=!!p?.enabled, days=weekdays.map((_,i)=>addDays(week,i));
@@ -383,18 +383,19 @@ function topicForm(id){
   if(!name)return toast('Informe um nome.');if(correct>total)return toast('Acertos não podem superar o total.');
   const data={name,subject:fd.get('subject'),status:fd.get('status'),mastery:Number(fd.get('mastery')),correct,total,lastReview:fd.get('lastReview')};
   if(t){if(data.status==='Dominado'&&t.status!=='Dominado')t.cycleCompletedAt=today();Object.assign(t,data);state.sessions.filter(s=>s.topic===id).forEach(s=>s.subject=data.subject)}
-  else state.topics.push({id:uid(),...data,notes:''});
+  else state.topics.push(migrateStudyData({topics:[{id:uid(),...data,notes:''}]}).topics[0]);
   closeModal();salvarDados();render();toast('Assunto salvo.');
  });
 }
-function blockForm(id,date){
+function blockForm(id,date,topicId='',reviewKind=''){
  if(!state.topics.length){toast('Cadastre um assunto primeiro.');return topicForm()}
  const b=state.blocks.find(x=>x.id===id);
- modal(b?'Mover ou editar bloco':'Novo bloco',`<label>Assunto<select name="topic" required>${options(state.topics,b?.topic,x=>(subject(x.subject)?.name||'')+' · '+x.name)}</select></label>
+ modal(b?'Mover ou editar bloco':'Novo bloco',`<label>Assunto<select name="topic" required>${options(state.topics,b?.topic||topicId,x=>(subject(x.subject)?.name||'')+' · '+x.name)}</select></label>
  <label>Data<input name="date" type="date" required value="${esc(b?.date||date||selectedDay||today())}"></label>
  <label>Período<select name="shift">${shifts.map(s=>`<option ${s===(b?.shift||'Manhã')?'selected':''}>${s}</option>`).join('')}</select></label>
  <label>Duração em minutos<input name="minutes" type="number" min="1" max="180" required value="${b?.minutes||25}"></label>`,'Salvar',fd=>{
   const data={topic:fd.get('topic'),date:fd.get('date'),shift:fd.get('shift'),minutes:Number(fd.get('minutes'))};
+  if(reviewKind){data.reviewKind=reviewKind;data.cycleReason='review'}
   if(b){Object.assign(b,data,{detached:true});delete b.originalDate;delete b.slotSubject;delete b.cycleReason;delete b.cycleFrom}else state.blocks.push({id:uid(),...data,done:false,detached:true});
   closeModal();salvarDados();render();toast('Bloco salvo.');
  });
@@ -413,8 +414,9 @@ function finishTimer(){
  if(t.mode.startsWith('focus')){
   const tp=topic(t.topic);
   if(tp){state.sessions.push({id:uid(),topic:tp.id,subject:tp.subject,date:dateKey(new Date(t.end)),minutes:t.duration||modes[t.mode]});
-   if(t.block){const b=state.blocks.find(x=>x.id===t.block);if(b){b.done=true;b.doneAt=today()}}
-   else tp.cycleCompletedAt=today();
+   const b=t.block&&state.blocks.find(x=>x.id===t.block);
+   if(b){b.done=true;b.doneAt=today();recordBlockStudy(b)}
+   else recordStudyReview(tp,'base');
    if(tp.status==='Não iniciado')tp.status='Em estudo';
    toast('Foco concluído! Tempo e XP registrados.');
   }
@@ -484,6 +486,9 @@ function settings(){
 }
 function handleAction(action,id){
  switch(action){
+ case 'folder-open':curriculumFolder=id;filterSubject=id;return render();
+ case 'folder-back':curriculumFolder='';filterSubject='';return render();
+ case 'open-hub':return openTopicHub(id);
  case 'plan-config':return planForm();
  case 'plan-add-row':{
   const rows=$('#planRows');if(!rows)return;
@@ -516,7 +521,7 @@ function handleAction(action,id){
  case 'new-block':return blockForm(null,id);
  case 'edit-block':return blockForm(id);
  case 'done-block':return confirmAction('Concluir bloco?','O bloco será marcado como concluído. O tempo de foco é registrado pelo timer.',()=>{
-  const b=state.blocks.find(x=>x.id===id);if(b){b.done=true;b.doneAt=today()}toast('Bloco concluído.');
+  const b=state.blocks.find(x=>x.id===id);if(b){b.done=true;b.doneAt=today();recordBlockStudy(b)}toast('Bloco concluído.');
  });
  case 'delete-block':return confirmAction('Excluir bloco?','Este bloco será removido do cronograma.',()=>{
   const b=state.blocks.find(x=>x.id===id);
@@ -561,11 +566,11 @@ document.addEventListener('change',e=>{
  if(el.dataset?.action==='toggle-block'){
   const b=state.blocks.find(x=>x.id===el.dataset.id);if(b){
    b.done=el.checked;
-   if(b.done)b.doneAt=today();else{delete b.doneAt;b.detached=true}
+  if(b.done){b.doneAt=today();recordBlockStudy(b)}else{undoBlockStudy(b);delete b.doneAt;b.detached=true}
    salvarDados();render()
   }return;
  }
- if(el.id==='subjectFilter'){filterSubject=el.value;$('#topicResults').innerHTML=topicResults()}
+ if(el.id==='subjectFilter'){filterSubject=el.value;if(curriculumFolder){curriculumFolder=el.value;render()}else $('#topicResults').innerHTML=topicResults()}
  if(el.id==='statusFilter'){filterStatus=el.value;$('#topicResults').innerHTML=topicResults()}
  if(el.id==='noteTopic'){noteTopic=el.value;render()}
  if(el.id==='timerSubject'){timerTopic=state.topics.find(t=>t.subject===el.value)?.id||'';render()}
