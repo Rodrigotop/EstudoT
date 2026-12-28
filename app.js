@@ -365,6 +365,7 @@ function weeklyRanking(){
 }
 function notes(){
  if(!topic(noteTopic))noteTopic=state.topics[0]?.id||'';
+ state.chat??={};
  const t=topic(noteTopic), messages=state.chat[noteTopic]||[],insideCurriculum=!!curriculumTopic&&curriculumTopic===noteTopic;
  return head(esc(subject(t?.subject)?.name||'Matérias e assuntos'),'Conteúdo do assunto','Escreva e organize o material detalhado deste assunto.',insideCurriculum?'':btn('Configurar dados e API','settings'))+
  `${t?`<section class="note-workspace"><header class="note-workspace-head"><div><div class="eyebrow">${esc(subject(t.subject)?.name||'Matéria')}</div><h2>${esc(t.name)}</h2><p class="muted small">Nota vinculada ao assunto · salva automaticamente</p></div><div class="row note-workspace-actions">${btn('← Voltar para matéria','back-to-subject','secondary',t.subject)}${btn('Bizus e videoaula','open-hub-tools','secondary',t.id)}</div></header>
