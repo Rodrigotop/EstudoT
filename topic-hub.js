@@ -3,6 +3,7 @@ let curriculumFolder='',hubId='',hubTab='bizus',hubEdit='',hubDelete='',videoLoa
 const reviewKinds=['24h','7d','30d'];
 const reviewOffsets={'24h':1,'7d':7,'30d':30};
 function migrateStudyData(data){
+ for(const s of data.subjects)s.notes=String(s.notes||'');
  for(const t of data.topics){
   if(!Array.isArray(t.bizus))t.bizus=[];
   t.bizus=t.bizus.map(b=>typeof b==='string'?{id:uid(),text:b,pinned:false}:{...b,id:b.id||uid(),text:String(b.text||''),pinned:!!b.pinned});
@@ -52,7 +53,15 @@ function curriculum(){
  <select id="statusFilter" aria-label="Filtrar status"><option value="">Todos os status</option>${statuses.map(s=>`<option ${filterStatus===s?'selected':''}>${s}</option>`).join('')}</select>
  ${btn('Gerenciar matérias','subjects')}</div>
  ${folder?`<div class="folder-breadcrumb">${btn('← Voltar para matérias','folder-back','link-button')}<span> / ${esc(folder.name)}</span></div>`:''}
+ ${folder?`<section class="panel subject-note-panel"><div class="panel-head"><div><h2>Conteúdo da matéria</h2><p class="muted small">Anotações gerais de ${esc(folder.name)}. Cada assunto também tem sua própria nota.</p></div></div>
+ <div class="note-format-toolbar" aria-label="Formatação do conteúdo da matéria">${[['bold','B'],['italic','I'],['h1','H1'],['h2','H2'],['bullet','• Lista'],['quote','❞'],['code','Código'],['wikilink','[[ Link ]]']].map(([kind,label])=>`<button type="button" class="secondary" data-subject-format="${kind}" title="${label}">${label}</button>`).join('')}</div>
+ <textarea id="subjectEditor" rows="10" placeholder="# ${esc(folder.name)}&#10;&#10;Escreva aqui o conteúdo geral da matéria...">${esc(folder.notes||'')}</textarea>
+ <div class="subject-note-footer"><span class="muted small">Salvamento automático e sincronização com sua conta.</span><details class="subject-note-preview"><summary>Prévia</summary><div id="subjectNotePreview" class="note-preview"></div></details></div></section>`:''}
  <div id="topicResults">${topicResults()}</div>`;
+}
+function updateSubjectNotePreview(){
+ const el=$('#subjectNotePreview'),s=subject(curriculumFolder);if(!el||!s)return;
+ el.innerHTML=String(s.notes||'').trim()?renderWikiMarkdown(s.notes):'<p class="muted small">A prévia do conteúdo da matéria aparecerá aqui.</p>';
 }
 function matchingTopics(){
  const q=query.trim().toLocaleLowerCase('pt-BR');
