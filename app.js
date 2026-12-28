@@ -73,6 +73,15 @@ function load(){
 }
 const weekdays=['Segunda','Terça','Quarta','Quinta','Sexta','Sábado','Domingo'];
 const shifts=['Manhã','Tarde','Noite'];
+function planAssignment(entry){
+ const fixed=topic(entry.topic);
+ if(fixed)return {topic:fixed.id,subject:fixed.subject,randomized:false};
+ const subjects=entry.subject&&entry.subject!=='*'?[subject(entry.subject)].filter(Boolean):state.subjects;
+ const candidates=subjects.flatMap(s=>state.topics.filter(t=>t.subject===s.id).map(t=>({topic:t.id,subject:s.id})));
+ if(!candidates.length)return null;
+ const chosen=candidates[Math.floor(Math.random()*candidates.length)];
+ return {...chosen,randomized:true};
+}
 // Cada ocorrência mantém uma chave estável para evitar duplicações ao reabrir a grade.
 function syncPlan(){
  const p=state.plan;if(!p?.enabled||!p.start||!p.exam||p.exam<p.start)return;
@@ -80,10 +89,11 @@ function syncPlan(){
  const keys=new Set([...state.blocks.map(b=>b.occurrence).filter(Boolean),...(p.skipped||[])]);
  for(let d=p.start>today()?p.start:today();d<=p.exam;d=addDays(d,1)){
   const day=(parseDate(d).getDay()+6)%7;
-  for(const e of p.entries.filter(e=>e.day===day&&topic(e.topic))){
+  for(const e of p.entries.filter(e=>e.day===day)){
    const occurrence=e.id+'@'+d;
    if(keys.has(occurrence))continue;
-   state.blocks.push({id:uid(),topic:e.topic,slotSubject:topic(e.topic).subject,date:d,minutes:e.minutes,shift:e.shift,done:false,occurrence});
+   const assignment=planAssignment(e);if(!assignment)continue;
+   state.blocks.push({id:uid(),topic:assignment.topic,slotSubject:assignment.subject,date:d,minutes:e.minutes,shift:e.shift,done:false,occurrence,randomized:assignment.randomized});
    keys.add(occurrence);changed=true;
   }
  }
@@ -109,8 +119,8 @@ function rollover(){
  if(!p?.enabled)return;
  const before=JSON.stringify([state.blocks,state.cyclePending||[]]);
  const entries=new Map(p.entries.map(e=>[e.id,e]));
- const automatic=state.blocks.filter(b=>b.occurrence&&!b.detached&&!b.locked&&!b.done&&!b.archived&&b.id!==state.timer?.block);
- for(const b of automatic){
+ const automaticAll=state.blocks.filter(b=>b.occurrence&&!b.detached&&!b.locked&&!b.done&&!b.archived&&b.id!==state.timer?.block);
+ for(const b of automaticAll){
   const [entryId,slotDate]=b.occurrence.split('@'),entry=entries.get(entryId);
   b.slotSubject??=subject(topic(entry?.topic)?.subject)?.id||topic(b.topic)?.subject;
   if(!b.slotSubject||!slotDate)continue;
@@ -120,6 +130,7 @@ function rollover(){
    b.archived=true;b.missedTopic=b.topic;b.missedDate=b.date;
   }
  }
+ const automatic=automaticAll.filter(b=>!b.randomized);
  const studied=new Map();
  const record=(id,date)=>{if(id&&date&&(!studied.has(id)||date>studied.get(id)))studied.set(id,date)};
  for(const t of state.topics){
@@ -284,24 +295,30 @@ function confirmAction(title,description,fn){
  modal(title,`<p class="muted">${esc(description)}</p>`,'Confirmar',()=>{fn();closeModal();salvarDados();render()});
 }
 function planRow(e={}){
+ const selected=topic(e.topic),sid=e.subject||selected?.subject||state.subjects[0]?.id||'*';
+ const subjectChoices=`<option value="*" ${sid==='*'?'selected':''}>Matéria aleatória</option>${state.subjects.map(s=>`<option value="${esc(s.id)}" ${sid===s.id?'selected':''}>${esc(s.name)}</option>`).join('')}`;
+ const topicChoices=`<option value="">Assunto aleatório</option>${(sid==='*'?[]:state.topics.filter(t=>t.subject===sid)).map(t=>`<option value="${esc(t.id)}" ${e.topic===t.id?'selected':''}>${esc(t.name)}</option>`).join('')}`;
  return `<div class="plan-row"><input type="hidden" name="entryId" value="${esc(e.id||uid())}">
  <label>Dia<select name="entryDay">${weekdays.map((d,i)=>`<option value="${i}" ${i===(e.day??0)?'selected':''}>${d}</option>`).join('')}</select></label>
  <label>Período<select name="entryShift">${shifts.map(s=>`<option ${s===(e.shift||'Manhã')?'selected':''}>${s}</option>`).join('')}</select></label>
- <label class="plan-topic">Assunto<select name="entryTopic" required>${options(state.topics,e.topic,x=>(subject(x.subject)?.name||'')+' · '+x.name)}</select></label>
+ <label class="plan-subject">Matéria<select name="entrySubject">${subjectChoices}</select></label>
+ <label class="plan-topic">Assunto<select name="entryTopic">${topicChoices}</select></label>
  <label>Minutos<input name="entryMinutes" type="number" min="1" max="180" required value="${e.minutes||30}"></label>
  <button type="button" class="mini" data-action="plan-remove-row" title="Remover linha">×</button></div>`;
 }
 function planForm(){
  if(!state.topics.length){toast('Cadastre um assunto antes de criar a grade.');return topicForm()}
- const p=state.plan, entries=p?.entries?.filter(e=>topic(e.topic))||[];
+ const p=state.plan, entries=p?.entries?.filter(e=>topic(e.topic)||(e.subject==='*'||subject(e.subject)))||[];
  modal('Configurar grade fixa',`<p class="muted">A grade repete os blocos toda semana até a data da prova. Blocos concluídos e alterações manuais são preservados.</p>
+ <p class="muted small">Escolha uma matéria e um assunto ou deixe o assunto aleatório. “Matéria aleatória” sorteia entre suas matérias com assuntos cadastrados.</p>
  <div class="row"><label class="grow">Início<input name="start" type="date" required value="${esc(p?.start||monday(today()))}"></label><label class="grow">Data da prova<input name="exam" type="date" required value="${esc(p?.exam||addDays(today(),56))}"></label></div>
- <div id="planRows">${(entries.length?entries:[{}]).map(planRow).join('')}</div>
+ <div id="planRows">${(entries.length?entries:[{subject:state.subjects[0]?.id}]).map(planRow).join('')}</div>
  ${btn('+ Adicionar bloco à grade','plan-add-row','secondary')}`, 'Salvar e ativar',fd=>{
   const start=fd.get('start'),exam=fd.get('exam');
   if(exam<start||exam>addDays(start,366)||exam<today())return toast('Use um intervalo válido de até 366 dias, com prova hoje ou depois.');
-  const ids=fd.getAll('entryId'),ds=fd.getAll('entryDay'),ss=fd.getAll('entryShift'),ts=fd.getAll('entryTopic'),ms=fd.getAll('entryMinutes');
-  const rows=ids.map((id,i)=>({id,day:Number(ds[i]),shift:ss[i],topic:ts[i],minutes:Number(ms[i])}));
+  const ids=fd.getAll('entryId'),ds=fd.getAll('entryDay'),ss=fd.getAll('entryShift'),subjects=fd.getAll('entrySubject'),ts=fd.getAll('entryTopic'),ms=fd.getAll('entryMinutes');
+  const rows=ids.map((id,i)=>({id,day:Number(ds[i]),shift:ss[i],subject:subjects[i]||'*',topic:ts[i]||'',randomized:!ts[i],minutes:Number(ms[i])}));
+  if(rows.some(e=>e.topic&&topic(e.topic)?.subject!==e.subject))return toast('Confira se cada assunto pertence à matéria escolhida.');
   if(!rows.length)return toast('Adicione pelo menos um bloco.');
   // Atualiza apenas ocorrências futuras geradas automaticamente.
   state.blocks=state.blocks.filter(b=>!b.occurrence||b.done||b.detached||b.locked||b.id===state.timer?.block||b.date<today());
@@ -563,6 +580,11 @@ document.addEventListener('input',e=>{
 });
 document.addEventListener('change',e=>{
  const el=e.target;
+ if(el.name==='entrySubject'){
+  const row=el.closest('.plan-row'),topicSelect=row?.querySelector('[name="entryTopic"]'),sid=el.value;
+  if(topicSelect){const current=topicSelect.value;topicSelect.innerHTML=`<option value="">Assunto aleatório</option>${(sid==='*'?[]:state.topics.filter(t=>t.subject===sid)).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('')}`;if([...topicSelect.options].some(o=>o.value===current))topicSelect.value=current}
+  return;
+ }
  if(el.dataset?.action==='toggle-block'){
   const b=state.blocks.find(x=>x.id===el.dataset.id);if(b){
    b.done=el.checked;
