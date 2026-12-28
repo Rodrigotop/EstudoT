@@ -51,15 +51,15 @@ Para usar o Gemini, configure `GEMINI_API_KEY` e um `AI_ACCESS_TOKEN` longo e al
 
 ## Sincronização MySQL
 
-O app continua salvando localmente em `atlas-study-v1` e, quando a opção **Sincronizar dados com MySQL** está ativa em Configurações, sincroniza o snapshot completo com o backend. A tabela `atlas_study_state` guarda `subjects`, `topics`, `sessions`, `blocks`, `timer`, `chat`, grade e campos futuros no JSON `payload`. A coluna `revision` evita que uma sessão sobrescreva silenciosamente outra.
+O app continua salvando localmente em `atlas-study-v1` e, quando **Sincronizar dados com MySQL** está ativa em Configurações, sincroniza o snapshot completo com o backend. `user_study_state` guarda `subjects`, `topics`, `sessions`, `blocks`, `timer`, `chat`, grade e campos futuros em `payload` JSON, relacionado por chave estrangeira a `app_users`. `revision` evita que uma sessão sobrescreva silenciosamente outra. `auth_sessions` e os campos de email/senha já deixam a estrutura pronta para implementar login depois; o login ainda não está ativo.
 
 1. No Railway, adicione um serviço MySQL ao mesmo projeto do app.
 2. Abra o serviço web do Atlas e crie a variável `MYSQL_URL` como referência à variável `MYSQL_URL` do serviço MySQL (por exemplo `${{MySQL.MYSQL_URL}}`, usando o nome real do seu serviço).
-3. Crie `STUDY_ACCESS_TOKEN` como um segredo longo e aleatório no serviço web. Não o coloque no código nem em GitHub.
+3. Crie `STUDY_ACCESS_TOKEN` como um segredo longo e aleatório no serviço web. Não o coloque no código nem em GitHub. Deixe `STUDY_USER_ID=1` para usar a conta inicial sem login.
 4. Abra o console SQL do MySQL no Railway e execute [`schema.sql`](schema.sql).
 5. Faça deploy do serviço web. No app, abra **Configurações**, marque **Sincronizar dados com MySQL**, informe o mesmo `STUDY_ACCESS_TOKEN` e salve.
 
-Também é possível configurar as variáveis individuais `MYSQLHOST`, `MYSQLPORT`, `MYSQLUSER`, `MYSQLPASSWORD` e `MYSQLDATABASE`; `MYSQL_URL` é preferível dentro do Railway. O endpoint `/api/study` exige token quando o servidor está exposto publicamente. O token é guardado em `sessionStorage` e precisa ser informado novamente em uma nova sessão do navegador. Sem token ou sem MySQL, o app continua usando o armazenamento local. O schema cria um snapshot para um workspace compartilhado, sem separar dados por usuário.
+Também é possível configurar as variáveis individuais `MYSQLHOST`, `MYSQLPORT`, `MYSQLUSER`, `MYSQLPASSWORD` e `MYSQLDATABASE`; `MYSQL_URL` é preferível dentro do Railway. O endpoint `/api/study` exige token quando o servidor está exposto publicamente. O token é guardado em `sessionStorage` e precisa ser informado novamente em uma nova sessão do navegador. Sem token ou sem MySQL, o app continua usando o armazenamento local. Antes do login, o servidor usa o usuário `id=1`; depois, a autenticação poderá escolher um `user_id` e manter os snapshots isolados por conta.
 
 A sincronização inicial, com uma tabela vazia, envia os dados locais para o MySQL. Quando já há snapshot remoto, ele é carregado no navegador. Se uma gravação concorrente alterar a revisão, a API responde com conflito e pede recarregar a página antes de continuar.
 

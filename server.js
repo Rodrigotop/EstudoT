@@ -9,6 +9,7 @@ const port = Number(process.env.PORT || 3000);
 const host = process.env.HOST || (process.env.PORT ? '0.0.0.0' : '127.0.0.1');
 const publicServer = host !== '127.0.0.1' && host !== 'localhost';
 const dbConfigured = !!(process.env.MYSQL_URL || (process.env.MYSQLHOST && process.env.MYSQLUSER && process.env.MYSQLDATABASE));
+const studyUserId = Number(process.env.STUDY_USER_ID || 1);
 const dbPool = dbConfigured ? mysql.createPool(process.env.MYSQL_URL || {
  host:process.env.MYSQLHOST,port:Number(process.env.MYSQLPORT||3306),user:process.env.MYSQLUSER,
  password:process.env.MYSQLPASSWORD,database:process.env.MYSQLDATABASE,waitForConnections:true,
@@ -38,8 +39,8 @@ async function readJson(req,maxBytes=5*1024*1024){
  for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>maxBytes)throw Error('too large')}
  return JSON.parse(body);
 }
-async function readStudyRow(){
- const [rows]=await dbPool.execute('SELECT payload, revision, updated_at FROM atlas_study_state WHERE singleton_id=1');
+async function readStudyRow(userId){
+ const [rows]=await dbPool.execute('SELECT payload, revision, updated_at FROM user_study_state WHERE user_id=?',[userId]);
  if(!rows.length)return {payload:null,revision:0,updatedAt:null};
  let payload=rows[0].payload;
  if(typeof payload==='string'&&payload)payload=JSON.parse(payload);
@@ -50,19 +51,20 @@ const server=http.createServer(async(req,res)=>{
  if(pathname==='/health' && req.method==='GET')return json(res,200,{status:'ok'});
  if(pathname==='/api/study'&&(req.method==='GET'||req.method==='PUT')){
   if(!dbConfigured)return json(res,503,{error:'Configure MYSQL_URL ou as variáveis MYSQL* no servidor.'});
+  if(!Number.isSafeInteger(studyUserId)||studyUserId<1)return json(res,503,{error:'STUDY_USER_ID precisa ser um inteiro positivo.'});
   if(!studyAuthorized(req))return json(res,401,{error:'Token de sincronização inválido ou não configurado.'});
   if(req.headers.origin){
    try{const origin=new URL(req.headers.origin);if(!['http:','https:'].includes(origin.protocol)||origin.host!==req.headers.host)return json(res,403,{error:'Origem inválida.'})}
    catch{return json(res,403,{error:'Origem inválida.'})}
   }
   try{
-   if(req.method==='GET')return json(res,200,await readStudyRow());
+   if(req.method==='GET')return json(res,200,await readStudyRow(studyUserId));
    const input=await readJson(req),payload=input.payload,revision=Number(input.revision);
    if(!Number.isSafeInteger(revision)||revision<0)return json(res,400,{error:'Revisão inválida.'});
    if(!payload||payload.version!==1||!['subjects','topics','sessions','blocks'].every(k=>Array.isArray(payload[k])))return json(res,400,{error:'Formato de dados inválido.'});
-   await dbPool.execute('INSERT IGNORE INTO atlas_study_state (singleton_id,payload,revision) VALUES (1,NULL,0)');
-   const [result]=await dbPool.execute('UPDATE atlas_study_state SET payload=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE singleton_id=1 AND revision=?',[JSON.stringify(payload),revision]);
-   if(result.affectedRows!==1){const current=await readStudyRow();return json(res,409,{error:'Os dados mudaram em outra sessão. Recarregue antes de salvar.',revision:current.revision,updatedAt:current.updatedAt})}
+   await dbPool.execute('INSERT IGNORE INTO user_study_state (user_id,payload,revision) VALUES (?,NULL,0)',[studyUserId]);
+   const [result]=await dbPool.execute('UPDATE user_study_state SET payload=?,revision=revision+1,updated_at=CURRENT_TIMESTAMP WHERE user_id=? AND revision=?',[JSON.stringify(payload),studyUserId,revision]);
+   if(result.affectedRows!==1){const current=await readStudyRow(studyUserId);return json(res,409,{error:'Os dados mudaram em outra sessão. Recarregue antes de salvar.',revision:current.revision,updatedAt:current.updatedAt})}
    return json(res,200,{revision:revision+1});
   }catch(e){
    if(e.message==='too large')return json(res,413,{error:'O backup excede 5 MB.'});
