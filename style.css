@@ -68,3 +68,5 @@ dialog:has(.plan-row){width:min(940px,calc(100% - 28px))}.plan-row{display:grid;
 .note-editor-content .wiki-link{font:inherit;padding:0 2px;border:0;background:transparent;color:#a78bfa;text-decoration:underline;text-underline-offset:3px;cursor:pointer;vertical-align:baseline}
 .note-editor-content .wiki-link.unresolved{color:#fbbf24;text-decoration-style:dotted;cursor:help}
 @media(max-width:900px){.note-editor-content{min-height:50vh;max-height:65vh}}
+.pdf-attach{position:relative;cursor:pointer;overflow:hidden}.pdf-attach input{position:absolute;inset:0;width:100%;opacity:0;cursor:pointer}.pdf-attach:focus-within{outline:2px solid var(--cyan);outline-offset:3px}
+.pdf-area{margin-top:18px;border-top:1px solid var(--line);padding-top:16px}.pdf-name{color:var(--cyan);font-weight:600;overflow-wrap:anywhere}

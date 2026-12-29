@@ -75,7 +75,7 @@ async function verifyPassword(password,stored){
  const expected=Buffer.from(encoded,'base64url'),actual=await scryptAsync(password,salt,expected.length);
  return expected.length===actual.length&&timingSafeEqual(expected,actual);
 }
-const assets = {'/':['index.html','text/html; charset=utf-8'],'/index.html':['index.html','text/html; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/topic-hub.js':['topic-hub.js','text/javascript; charset=utf-8']};
+const assets = {'/':['index.html','text/html; charset=utf-8'],'/index.html':['index.html','text/html; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/topic-hub.js':['topic-hub.js','text/javascript; charset=utf-8'],'/pdfs.js':['pdfs.js','text/javascript; charset=utf-8']};
 function json(res,status,data){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store'});
  res.end(JSON.stringify(data));
@@ -85,6 +85,57 @@ async function readJson(req,maxBytes=5*1024*1024){
  for await(const chunk of req){body+=chunk;if(Buffer.byteLength(body)>maxBytes)throw Error('too large')}
  return JSON.parse(body);
 }
+const pdfMaxBytes=10*1024*1024,pdfQuotaBytes=200*1024*1024;
+// Consome o corpo inteiro, mas só guarda até o limite, para conseguir responder 413.
+async function readBinary(req,maxBytes){
+ const chunks=[];let size=0;
+ for await(const chunk of req){size+=chunk.length;if(size<=maxBytes)chunks.push(chunk)}
+ if(size>maxBytes)throw Error('too large');
+ return Buffer.concat(chunks);
+}
+async function handleFiles(req,res,url,id){
+ if(!dbConfigured)return json(res,503,{error:'Banco MySQL indisponível.'});
+ const topicId=String(url.searchParams.get('topic')||'').slice(0,64);
+ try{
+  const user=await sessionUser(req);if(!user)return json(res,401,{error:'Entre na sua conta.'});
+  if(req.method!=='GET'&&!sameOrigin(req))return json(res,403,{error:'Origem inválida.'});
+  if(!id&&req.method==='GET'){
+   const [files]=await dbPool.execute('SELECT id,name,size FROM topic_files WHERE user_id=? AND topic_id=? ORDER BY id DESC',[user.id,topicId]);
+   return json(res,200,{files});
+  }
+  if(!id&&req.method==='POST'){
+   const name=String(url.searchParams.get('name')||'').replace(/[\u0000-\u001f\u007f/\\]/g,'').trim().slice(-200);
+   const data=await readBinary(req,pdfMaxBytes);
+   if(!topicId)return json(res,400,{error:'Assunto não informado.'});
+   if(!/\.pdf$/i.test(name)||data.subarray(0,5).toString('latin1')!=='%PDF-')return json(res,400,{error:'Só é possível anexar arquivos PDF.'});
+   const [[usage]]=await dbPool.execute('SELECT COALESCE(SUM(size),0) AS total FROM topic_files WHERE user_id=?',[user.id]);
+   if(Number(usage.total)+data.length>pdfQuotaBytes)return json(res,413,{error:'Sua conta atingiu o limite de 200 MB em PDFs.'});
+   const [result]=await dbPool.execute('INSERT INTO topic_files (user_id,topic_id,name,size,data) VALUES (?,?,?,?,?)',[user.id,topicId,name,data.length,data]);
+   return json(res,200,{id:result.insertId});
+  }
+  if(id&&req.method==='GET'){
+   const [rows]=await dbPool.execute('SELECT name,data FROM topic_files WHERE id=? AND user_id=?',[id,user.id]);
+   if(!rows.length)return json(res,404,{error:'Arquivo não encontrado.'});
+   const encoded=encodeURIComponent(rows[0].name).replace(/['()*]/g,c=>'%'+c.charCodeAt(0).toString(16).toUpperCase());
+   res.writeHead(200,{'Content-Type':'application/pdf','Content-Length':rows[0].data.length,'Content-Disposition':`inline; filename="material.pdf"; filename*=UTF-8''${encoded}`,'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'});
+   return res.end(rows[0].data);
+  }
+  if(id&&req.method==='DELETE'){
+   const [result]=await dbPool.execute('DELETE FROM topic_files WHERE id=? AND user_id=?',[id,user.id]);
+   if(!result.affectedRows)return json(res,404,{error:'Arquivo não encontrado.'});
+   return json(res,200,{ok:true});
+  }
+  if(!id&&req.method==='DELETE'&&topicId){
+   await dbPool.execute('DELETE FROM topic_files WHERE user_id=? AND topic_id=?',[user.id,topicId]);
+   return json(res,200,{ok:true});
+  }
+  return json(res,405,{error:'Método não permitido.'});
+ }catch(e){
+  if(e.message==='too large')return json(res,413,{error:'O arquivo passa de 10 MB.'});
+  console.error('Falha nos PDFs:',e.code||e.message);
+  return json(res,500,{error:'Não foi possível acessar os PDFs.'});
+ }
+}
 async function readStudyRow(userId){
  const [rows]=await dbPool.execute('SELECT payload, revision, updated_at FROM user_study_state WHERE user_id=?',[userId]);
  if(!rows.length)return {payload:null,revision:0,updatedAt:null};
@@ -93,7 +144,9 @@ async function readStudyRow(userId){
  return {payload:payload||null,revision:Number(rows[0].revision)||0,updatedAt:rows[0].updated_at||null};
 }
 const server=http.createServer(async(req,res)=>{
- const pathname=new URL(req.url,'http://localhost').pathname;
+ const url=new URL(req.url,'http://localhost'),pathname=url.pathname;
+ const fileRoute=pathname.match(/^\/api\/files(?:\/(\d{1,15}))?$/);
+ if(fileRoute)return handleFiles(req,res,url,fileRoute[1]?Number(fileRoute[1]):0);
  if(pathname==='/health' && req.method==='GET')return json(res,200,{status:'ok'});
  if((pathname==='/api/auth/register'||pathname==='/api/auth/login')&&req.method==='POST'){
   if(!dbConfigured)return json(res,503,{error:'Banco MySQL indisponível.'});

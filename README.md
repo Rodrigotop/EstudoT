@@ -62,6 +62,10 @@ Também é possível configurar as variáveis individuais `MYSQLHOST`, `MYSQLPOR
 
 Antes de ligar um app que já contém dados locais a uma conta com um snapshot remoto, exporte uma cópia em **Configurações**. Se duas sessões tentarem gravar a mesma conta, a API detecta conflito pela revisão e pede recarregar.
 
+## Materiais em PDF
+
+Em **Matérias e assuntos**, abra um assunto e use **Anexar PDF** abaixo do editor. Os arquivos ficam na tabela `topic_files` do MySQL, visíveis apenas para a conta que os enviou, com limite de 10 MB por arquivo e 200 MB por conta. Eles não entram na exportação JSON.
+
 ## Verificação
 
 ```sh

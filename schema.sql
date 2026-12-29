@@ -40,3 +40,17 @@ CREATE TABLE IF NOT EXISTS user_study_state (
 
 INSERT IGNORE INTO user_study_state (user_id, payload, revision)
 VALUES (1, NULL, 0);
+
+-- PDFs anexados aos assuntos, um dono por arquivo.
+CREATE TABLE IF NOT EXISTS topic_files (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  user_id BIGINT UNSIGNED NOT NULL,
+  topic_id VARCHAR(64) NOT NULL,
+  name VARCHAR(255) NOT NULL,
+  size INT UNSIGNED NOT NULL,
+  data MEDIUMBLOB NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  KEY ix_topic_files_user_topic (user_id, topic_id),
+  CONSTRAINT fk_topic_files_user FOREIGN KEY (user_id)
+    REFERENCES app_users (id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
