@@ -419,6 +419,27 @@ function preview(){
  // Renderização limitada e escapada; só os controles internos gerados acima viram HTML.
  el.innerHTML=renderWikiMarkdown(t.notes);
 }
+function editableNoteMarkup(value){
+ return String(value||'').split(/(\[\[[^\]\n]+\]\])/g).map(part=>{
+  const match=part.match(/^\[\[([^\]]+)\]\]$/);
+  if(!match)return esc(part).replace(/\n/g,'<br>');
+  const source=esc(part),link=wikiLinkMarkup(match[1]);
+  return link.replace('<button type="button" class="wiki-link"',`<button type="button" contenteditable="false" data-wiki-source="${source}" class="wiki-link"`)
+   .replace('<span class="wiki-link unresolved"',`<span contenteditable="false" data-wiki-source="${source}" class="wiki-link unresolved"`);
+ }).join('');
+}
+function noteEditorValue(el){
+ if(el instanceof HTMLTextAreaElement)return el.value;
+ const walk=node=>{
+  if(node.nodeType===Node.TEXT_NODE)return node.nodeValue||'';
+  if(node.nodeType!==Node.ELEMENT_NODE)return '';
+  if(node.dataset?.wikiSource)return node.dataset.wikiSource;
+  if(node.tagName==='BR')return '\n';
+  const block=['DIV','P'].includes(node.tagName);
+  return [...node.childNodes].map(walk).join('')+(block?'\n':'');
+ };
+ return walk(el).replace(/\n$/,'');
+}
 function render(){
  renderNav();rollover();
  const views={overview,curriculum,schedule,timer:timerPage,ranking:rank,notes};
@@ -427,7 +448,7 @@ function render(){
   if(page==='notes'){
    const t=topic(noteTopic);
    $('#content').innerHTML=head(esc(subject(t?.subject)?.name||'Matérias e assuntos'),'Conteúdo do assunto',esc(t?.name||'Não foi possível localizar este assunto.'))+
-    (t?`<section class="note-workspace"><header class="note-workspace-head"><div><div class="eyebrow">${esc(subject(t.subject)?.name||'Matéria')}</div><h2>${esc(t.name)}</h2><p class="muted small">Nota vinculada ao assunto · salva automaticamente</p></div><div class="row"><button type="button" class="secondary" data-action="back-to-subject" data-id="${esc(t.subject)}">← Voltar para matéria</button></div></header><div class="note-edit-grid"><section class="panel note-editor-panel"><label for="noteEditor">Editor do assunto</label><p class="muted small">Links internos: [[Nome do assunto]] ou [[Nome do assunto|texto exibido]]</p><textarea id="noteEditor" rows="24" placeholder="Escreva suas anotações aqui...">${esc(t.notes)}</textarea></section><aside class="note-preview-column"><section class="panel"><h2>Prévia da nota</h2><div id="notePreview" class="muted note-preview"></div></section><section class="panel">${backlinksMarkup(t.id)}</section></aside></div></section>`:'<div class="empty">Volte para Matérias e assuntos e tente abrir o assunto novamente.</div>');
+    (t?`<section class="note-workspace"><header class="note-workspace-head"><div><div class="eyebrow">${esc(subject(t.subject)?.name||'Matéria')}</div><h2>${esc(t.name)}</h2><p class="muted small">Nota vinculada ao assunto · salva automaticamente</p></div><div class="row"><button type="button" class="secondary" data-action="back-to-subject" data-id="${esc(t.subject)}">← Voltar para matéria</button></div></header><div class="note-edit-grid"><section class="panel note-editor-panel"><label for="noteEditor">Editor do assunto</label><p class="muted small">Links sublinhados abrem outro assunto · sintaxe salva como [[Nome do assunto]]</p><div id="noteEditor" class="note-editor-content" contenteditable="true" role="textbox" aria-multiline="true" data-placeholder="Escreva suas anotações aqui...">${editableNoteMarkup(t.notes)}</div></section><aside class="note-preview-column"><section class="panel"><h2>Prévia da nota</h2><div id="notePreview" class="muted note-preview"></div></section><section class="panel">${backlinksMarkup(t.id)}</section></aside></div></section>`:'<div class="empty">Volte para Matérias e assuntos e tente abrir o assunto novamente.</div>');
   }else $('#content').innerHTML='<div class="empty">Não foi possível carregar esta tela. Tente novamente.</div>';
  }
  $('#content').classList.remove('fade-in');void $('#content').offsetWidth;$('#content').classList.add('fade-in');
@@ -815,6 +836,12 @@ document.addEventListener('click',e=>{
  if(b.dataset.action==='plan-remove-row'){e.preventDefault();b.closest('.plan-row').remove();return}
  if(b.dataset.action){e.preventDefault();handleAction(b.dataset.action,b.dataset.id)}
 });
+document.addEventListener('mousedown',e=>{
+ if(e.target.closest('#noteEditor [data-action="open-linked-topic"]'))e.preventDefault();
+});
+document.addEventListener('focusout',e=>{
+ if(e.target.id==='noteEditor'&&e.target.isContentEditable){const t=topic(noteTopic);if(t)e.target.innerHTML=editableNoteMarkup(t.notes)}
+});
 document.addEventListener('submit',e=>{
  if(e.target.id==='authForm'){e.preventDefault();submitAuthForm(e.target)}
  if(e.target.id==='modalForm'){e.preventDefault();if(modalHandler)modalHandler(new FormData(e.target))}
@@ -822,7 +849,7 @@ document.addEventListener('submit',e=>{
 });
 document.addEventListener('input',e=>{
  if(e.target.id==='search'){query=e.target.value;$('#topicResults').innerHTML=topicResults()}
- if(e.target.id==='noteEditor'){const t=topic(noteTopic);if(t){t.notes=e.target.value;salvarDados();preview();const panel=$('#hubBacklinks');if(panel)panel.outerHTML=backlinksMarkup(t.id)}}
+ if(e.target.id==='noteEditor'){const t=topic(noteTopic);if(t){t.notes=noteEditorValue(e.target);salvarDados();preview();const panel=$('#hubBacklinks');if(panel)panel.outerHTML=backlinksMarkup(t.id)}}
 });
 document.addEventListener('change',e=>{
  const el=e.target;

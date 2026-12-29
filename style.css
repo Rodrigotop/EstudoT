@@ -62,3 +62,9 @@ dialog:has(.plan-row){width:min(940px,calc(100% - 28px))}.plan-row{display:grid;
 @media(max-width:480px){.auth-screen{padding:14px}.auth-card{padding:22px}}
 @media(max-width:900px){.note-edit-grid{grid-template-columns:1fr}.note-preview-column{position:static}.note-editor-panel textarea{min-height:50vh}}
 @media(max-width:600px){.note-workspace-head{align-items:flex-start;flex-direction:column;padding:17px}.note-workspace-actions{width:100%;flex-wrap:wrap}.note-workspace-bar{align-items:stretch}.note-workspace-bar label{min-width:100%}.note-editor-panel{padding:14px}.note-editor-footer{align-items:flex-start;flex-direction:column}}
+ .note-editor-content{min-height:65vh;max-height:75vh;overflow:auto;resize:vertical;white-space:pre-wrap;overflow-wrap:anywhere;font-size:15px;line-height:1.7;padding:18px;background:#0b1220;border:1px solid var(--line);border-radius:10px;color:var(--text);outline:none}
+.note-editor-content:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 18%,transparent)}
+.note-editor-content:empty::before{content:attr(data-placeholder);color:var(--muted);pointer-events:none}
+.note-editor-content .wiki-link{font:inherit;padding:0 2px;border:0;background:transparent;color:#a78bfa;text-decoration:underline;text-underline-offset:3px;cursor:pointer;vertical-align:baseline}
+.note-editor-content .wiki-link.unresolved{color:#fbbf24;text-decoration-style:dotted;cursor:help}
+@media(max-width:900px){.note-editor-content{min-height:50vh;max-height:65vh}}
