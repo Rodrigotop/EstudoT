@@ -366,7 +366,7 @@ function weeklyRanking(){
 function notes(){
  if(!topic(noteTopic))noteTopic=state.topics[0]?.id||'';
  if(!state.chat||typeof state.chat!=='object'||Array.isArray(state.chat))state.chat={};
- const t=topic(noteTopic), messages=Array.isArray(state.chat[noteTopic])?state.chat[noteTopic]:[],insideCurriculum=!!curriculumTopic&&curriculumTopic===noteTopic;
+ const t=topic(noteTopic), messages=(Array.isArray(state.chat[noteTopic])?state.chat[noteTopic]:[]).filter(m=>m&&typeof m==='object'),insideCurriculum=!!curriculumTopic&&curriculumTopic===noteTopic;
  return head(esc(subject(t?.subject)?.name||'Matérias e assuntos'),'Conteúdo do assunto','Escreva e organize o material detalhado deste assunto.',insideCurriculum?'':btn('Configurar dados e API','settings'))+
  `${t?`<section class="note-workspace"><header class="note-workspace-head"><div><div class="eyebrow">${esc(subject(t.subject)?.name||'Matéria')}</div><h2>${esc(t.name)}</h2><p class="muted small">Nota vinculada ao assunto · salva automaticamente</p></div><div class="row note-workspace-actions">${btn('← Voltar para matéria','back-to-subject','secondary',t.subject)}${btn('Bizus e videoaula','open-hub-tools','secondary',t.id)}</div></header>
  <div class="note-workspace-bar">${insideCurriculum?'':`<label class="grow">Abrir outra nota<select id="noteTopic">${state.topics.map(x=>`<option value="${x.id}" ${x.id===noteTopic?'selected':''}>${esc(subject(x.subject)?.name)} · ${esc(x.name)}</option>`).join('')}</select></label>`}<span class="pill ${t.status==='Dominado'?'good':'blue'}">${esc(t.status)}</span><span class="pill">Domínio ${t.mastery}%</span></div>
@@ -422,7 +422,15 @@ function preview(){
 function render(){
  renderNav();rollover();
  const views={overview,curriculum,schedule,timer:timerPage,ranking:rank,notes};
- $('#content').innerHTML=views[page]();$('#content').classList.remove('fade-in');void $('#content').offsetWidth;$('#content').classList.add('fade-in');
+ try{$('#content').innerHTML=views[page]()}catch(error){
+  console.error('Falha ao renderizar a página '+page,error);
+  if(page==='notes'){
+   const t=topic(noteTopic);
+   $('#content').innerHTML=head(esc(subject(t?.subject)?.name||'Matérias e assuntos'),'Conteúdo do assunto',esc(t?.name||'Não foi possível localizar este assunto.'))+
+    (t?`<section class="panel note-editor-panel"><label for="noteEditor">Editor do assunto</label><textarea id="noteEditor" rows="24" placeholder="Escreva suas anotações aqui...">${esc(t.notes)}</textarea><p class="muted small">O editor foi aberto em modo simplificado por causa de um dado antigo inválido.</p></section>`:'<div class="empty">Volte para Matérias e assuntos e tente abrir o assunto novamente.</div>');
+  }else $('#content').innerHTML='<div class="empty">Não foi possível carregar esta tela. Tente novamente.</div>';
+ }
+ $('#content').classList.remove('fade-in');void $('#content').offsetWidth;$('#content').classList.add('fade-in');
  if(page==='timer')updateClock();
  if(page==='curriculum'&&curriculumTopic)preview();
  if(page==='notes'){preview();const log=$('#chatLog');if(log)log.scrollTop=log.scrollHeight}
